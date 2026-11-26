@@ -53,3 +53,13 @@ def test_serving_check(family, env):
     name, run_id = train_champion(family)
     champion = Champion.load(name, "champion")
     assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
+
+
+def test_serving_check_of_unregistered_run(env):
+    import mlflow
+    storage, _, _ = env
+    name, run_id = train_champion("source_grid_context")
+    client = mlflow.MlflowClient()
+    client.delete_registered_model_alias(name, "champion")
+    client.delete_registered_model(name)
+    assert predict.serving_check(run_id, storage=storage) < predict.SERVING_TOLERANCE

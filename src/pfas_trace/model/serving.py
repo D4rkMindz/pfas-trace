@@ -45,31 +45,40 @@ def feature_columns(frame: pd.DataFrame) -> list[str]:
 
 @dataclass
 class Champion:
-    name: str
-    alias: str
-    version: str
+    name: str | None
+    alias: str | None
+    version: str | None
     run_id: str
     run_name: str
     family: str
     model: object = field(repr=False)
     preprocessors: dict[str, object] = field(repr=False)
     residuals: pd.DataFrame = field(repr=False)  # columns: matrix, residual
+    uri: str = ""  # models:/name/version, or runs:/run_id/model for a run that is not registered
 
     @classmethod
     def load(cls, name: str, alias: str, client: MlflowClient | None = None) -> Champion:
         client = client or MlflowClient()
         mv = client.get_model_version_by_alias(name, alias)
-        run = client.get_run(mv.run_id)
-        uri = f"models:/{name}/{mv.version}"
+        return cls._load(client, mv.run_id, f"models:/{name}/{mv.version}", name, alias, str(mv.version))
+
+    @classmethod
+    def from_run(cls, run_id: str, client: MlflowClient | None = None) -> Champion:
+        """Load the model logged by `run_id`, registered or not (no name, alias or version)."""
+        return cls._load(client or MlflowClient(), run_id, f"runs:/{run_id}/model", None, None, None)
+
+    @classmethod
+    def _load(cls, client: MlflowClient, run_id: str, uri: str, name, alias, version) -> Champion:
+        run = client.get_run(run_id)
 
         preprocessors: dict[str, object] = {}
         with tempfile.TemporaryDirectory() as tmp:
-            for info in client.list_artifacts(mv.run_id, "preprocessing"):
+            for info in client.list_artifacts(run_id, "preprocessing"):
                 if info.path.endswith(".joblib"):
-                    local = mlflow.artifacts.download_artifacts(run_id=mv.run_id, artifact_path=info.path, dst_path=tmp)
+                    local = mlflow.artifacts.download_artifacts(run_id=run_id, artifact_path=info.path, dst_path=tmp)
                     preprocessors[Path(info.path).stem] = joblib.load(local)
             local = mlflow.artifacts.download_artifacts(
-                run_id=mv.run_id, artifact_path="evaluation/test_predictions.parquet", dst_path=tmp)
+                run_id=run_id, artifact_path="evaluation/test_predictions.parquet", dst_path=tmp)
             predictions = pd.read_parquet(local)
         residuals = predictions[["matrix", "residual"]].astype({"matrix": str})
 
@@ -82,14 +91,14 @@ class Champion:
             model = mlflow.pytorch.load_model(uri, map_location="cpu")
         else:
             model = mlflow.sklearn.load_model(uri)
-        champion = cls(name, alias, str(mv.version), mv.run_id, run.info.run_name, family, model, preprocessors, residuals)
+        champion = cls(name, alias, version, run_id, run.info.run_name, family, model, preprocessors, residuals, uri)
         if family == "sklearn":
             if "matrix" in champion._input_names():
                 raise UnsupportedChampion("sklearn model with a `matrix` input: its categories are not logged")
         return champion
 
     def _input_names(self) -> list[str]:
-        signature = Model.load(f"models:/{self.name}/{self.version}").signature
+        signature = Model.load(self.uri).signature
         return [i.name for i in signature.inputs.inputs]
 
     def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray:

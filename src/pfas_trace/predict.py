@@ -79,12 +79,10 @@ def predict_once() -> int:
 
 def serving_check(run_id: str, storage: TableStorage | None = None, champion: Champion | None = None) -> float:
     """Max abs difference between the current serving predictions and the run's logged test predictions."""
-    from pfas_trace.config import settings
     from pfas_trace.storage.factory import get_storage
 
     storage = storage or get_storage()
-    if champion is None:
-        champion = Champion.load(settings.MLFLOW_MODEL_NAME, settings.MLFLOW_MODEL_ALIAS)
+    champion = champion or Champion.from_run(run_id)  # the run itself: no alias exists yet before the first release
     logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
         run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
     keys = ["name", "date", "lat", "lon", "matrix"]

@@ -11,6 +11,11 @@ JUPYTER_HASH := argon2:$$argon2id$$v=19$$m=10240,t=10,p=8$$yqO/ISF45iJk38QaWUVOu
 lab:
 	uv run --env-file .env jupyter lab --ServerApp.port=$(JUPYTER_PORT) --ServerApp.port_retries=0 --PasswordIdentityProvider.hashed_password='$(JUPYTER_HASH)'
 
+# No --env-file: tests/conftest.py isolates MLflow and DATA_DIR from .env.
+.phony: test
+test:
+	uv run --group dev pytest -q
+
 ########################################################################################################################
 # Features (extracted by the 26H.DENG pipeline, package pfas_import)
 ########################################################################################################################
@@ -26,6 +31,7 @@ features:
 	$(DENG) pfas_import transform
 	cp "$(DENG_IMPORT_DIR)/last_import.parquet" data/features.parquet
 	cp "$(DENG_IMPORT_DIR)/last_facility_tokens.parquet" data/facility_tokens.parquet
+	cp "$(DENG_IMPORT_DIR)/last_facilities.parquet" data/facilities.parquet
 
 ########################################################################################################################
 # Docker

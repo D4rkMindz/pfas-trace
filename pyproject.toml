@@ -10,6 +10,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "anywidget>=0.11.0",
+    "fastapi>=0.115",
     "google-cloud-bigquery[bqstorage,pandas]>=3.38",
     "ipykernel>=7.4.0",
     "ipywidgets>=8.1.9",
@@ -17,6 +18,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "mlflow>=3.17.1",
     "pandas>=3.0.6",
+    "pfas-import",
     "plotly>=7.1.0",
     "pyarrow>=25.0.1",
     "pydantic-settings>=2.15.0",
@@ -26,6 +28,7 @@ dependencies = [
     "seaborn>=0.13.2",
     "torch>=2.14.1",
     "universal-pathlib>=0.3",
+    "uvicorn[standard]>=0.32",
 ]
 
 [project.scripts]
@@ -37,8 +40,12 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28",
     "pytest>=9.2.0",
 ]
+
+[tool.uv.sources]
+pfas-import = { path = "../../ai/26H.DENG-pfas-ui", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

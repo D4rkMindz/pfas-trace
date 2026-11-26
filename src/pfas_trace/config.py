@@ -77,6 +77,19 @@ class Settings(BaseSettings):
     # Cache full BigQuery tables as parquet in DATA_DIR/bigquery, invalidated when the table changes
     BIGQUERY_CACHE: bool = True
 
+    # BigQuery dataset of the pfas_predictions table (pfas_trace_dev in dev)
+    PREDICTION_DATASET: str = "pfas_trace"
+    # Registered MLflow model served by the API and the predictor
+    MLFLOW_MODEL_NAME: str = "pfas-trace"
+    # Model alias the API and the predictor follow
+    MLFLOW_MODEL_ALIAS: str = "champion"
+    # How often the API checks for a new data snapshot
+    SNAPSHOT_POLL_SECONDS: int = 60
+    # How often the predictor loop runs
+    PREDICTOR_POLL_SECONDS: int = 600
+    # Folder with departements.geojson and communes.json
+    GEO_DIR: str = str(PROJECT_ROOT / "web" / "public" / "geo")
+
     # Google Cloud Storage
 
     # Agent Configuration

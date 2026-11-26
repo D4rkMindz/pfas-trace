@@ -5,6 +5,7 @@
   let { story, active = $bindable(0), left = null, onactive }: { story: Story; active?: number; left?: number | null; onactive?: (i: number) => void } = $props();
   let root: HTMLElement;
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const max = $derived(Math.max(...[story.distance.le5, story.distance['5_25'], story.distance['25_50'], story.distance.gt50].map((b) => b.detection_share), 0.01));
   const bands = $derived([
     ['Up to 5 km', story.distance.le5], ['5 to 25 km', story.distance['5_25']], ['25 to 50 km', story.distance['25_50']], ['Beyond 50 km', story.distance.gt50],
   ] as const);
@@ -44,7 +45,7 @@
         <figure class="bars" aria-hidden="true">
           <figcaption>Samples with PFAS detected, by distance</figcaption>
           {#each bands as [label, b] (label)}
-            <div class="row"><span>{label}</span><i style="inline-size:{Math.round(b.detection_share * 100)}%"></i><b class="num">{percent(b.detection_share)}</b></div>
+            <div class="row"><span>{label}</span><i style="inline-size:{(b.detection_share / max) * 100}%"></i><b class="num">{percent(b.detection_share)}</b></div>
           {/each}
         </figure>
       {/if}
@@ -63,5 +64,6 @@
   .row { display: grid; grid-template-columns: 6.5rem 1fr 2.5rem; align-items: center; gap: var(--s-2); margin-block-start: var(--s-1); }
   .row i { block-size: 0.75rem; background: var(--slate); transition: inline-size 600ms var(--ease-out); }
   .row b { text-align: right; font-weight: 600; }
+  @media (max-width: 40rem) { .bars { top: 9rem; left: var(--s-2); inline-size: calc(100vw - 2 * var(--s-2)); } .row { grid-template-columns: 6rem 1fr 2.75rem; } }
   @media (prefers-reduced-motion: reduce) { .bars, .row i { transition: none; transform: none; } }
 </style>

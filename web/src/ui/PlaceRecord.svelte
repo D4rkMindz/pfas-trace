@@ -4,22 +4,22 @@
   import { concentration } from '../lib/format';
 
   // The label grid shared by both cards: place, matrix, value + unit, date.
-  let { place, matrix, value, unit, date, level, nearest = [] }: {
-    place: string; matrix: string; value: number; unit: string; date: string; level: Level; nearest?: Facility[];
+  let { place, matrix, value, unit, date, level, nearest = [], groups = {} }: {
+    place: string; matrix: string; value: number; unit: string; date: string; level: Level; nearest?: Facility[]; groups?: Record<string, string>;
   } = $props();
 </script>
 
 <dl class="grid" style="--c: var(--lvl-{level})">
   <dt>Place</dt><dd>{place}</dd>
   <dt>Matrix</dt><dd>{matrix}</dd>
-  <dt>Value</dt><dd class="num"><span class="lvl" title={LEVEL_LABELS[level]}>{level}</span> {concentration(value, unit as 'ng/l')}</dd>
+  <dt>Value</dt><dd class="num"><span class="lvl" title={LEVEL_LABELS[level]}>{level}</span> {level === 1 ? 'below detection' : concentration(value, unit as 'ng/l')}</dd>
   <dt>Date</dt><dd class="num">{date}</dd>
 </dl>
 {#if nearest.length}
   <h3>Nearest facilities</h3>
   <ol class="near">
     {#each nearest as f (f.facility_id)}
-      <li><span>{f.name}<small>{f.city}, {f.type}</small></span><span class="num">{f.distance_km.toFixed(1)} km</span></li>
+      <li><span>{f.name}<small>{f.city}, {groups[f.source_group] ?? f.source_group}</small></span><span class="num">{f.distance_km.toFixed(1)} km</span></li>
     {/each}
   </ol>
 {/if}

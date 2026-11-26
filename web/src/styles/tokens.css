@@ -15,11 +15,11 @@
   --ink-dim: oklch(0.45 0.03 245);
 
   /* four levels: strictly falling lightness, each >= 3:1 on --land */
-  --lvl-1: #2f9552;
-  --lvl-2: #957700;
-  --lvl-3: #b2510e;
-  --lvl-4: #a8261d;
-  --focus: oklch(0.62 0.17 255);
+  --lvl-1: #2b8748;
+  --lvl-2: #836400;
+  --lvl-3: #993e00;
+  --lvl-4: #901e1c;
+  --focus: oklch(0.55 0.17 255);
 
   --font-ui: 'Public Sans', 'Helvetica Neue', Arial, sans-serif;
   --font-caption: 'Barlow Condensed', 'Arial Narrow', sans-serif;

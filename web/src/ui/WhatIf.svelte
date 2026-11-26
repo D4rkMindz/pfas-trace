@@ -5,7 +5,7 @@
   import { animate } from '../lib/spring';
   import PlaceRecord from './PlaceRecord.svelte';
 
-  let { lon, lat, matrix, year, onclose }: { lon: number; lat: number; matrix: string; year: number; onclose: () => void } = $props();
+  let { lon, lat, matrix, year, onclose, groups = {} }: { lon: number; lat: number; matrix: string; year: number; onclose: () => void; groups?: Record<string, string> } = $props();
   let view = $state<ReturnType<typeof predictView>>();
   let fail = $state<ReturnType<typeof predictFailure>>();
   let retry = $state(0);
@@ -38,7 +38,7 @@
   {:else if !view}
     <p class="msg">Predicting {matrix} for {year}...</p>
   {:else}
-    <PlaceRecord place="{lat.toFixed(3)}, {lon.toFixed(3)}" {matrix} value={shown} unit={view.unit} date="{year} (predicted)" level={view.level as Level} nearest={view.nearest} />
+    <PlaceRecord place="{lat.toFixed(3)}, {lon.toFixed(3)}" {matrix} value={shown} unit={view.unit} date="{year} (predicted)" level={view.level as Level} nearest={view.nearest} {groups} />
     <dl class="more num">
       <dt>80% interval</dt><dd>{concentration(view.low, view.unit)} to {concentration(view.high, view.unit)}</dd>
       {#if view.detection != null}<dt>Detection probability</dt><dd>{percent(view.detection)}</dd>{/if}
@@ -55,7 +55,7 @@
 </aside>
 
 <style>
-  .card { position: fixed; right: var(--s-4); top: 12rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 17rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); }
+  .card { position: fixed; right: var(--s-4); top: 20rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 25rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); }
   h2 { margin: 0 var(--s-6) var(--s-3) 0; font: 600 var(--t-lg)/1.15 var(--font-caption); text-transform: uppercase; }
   h3 { margin: var(--s-4) 0 var(--s-1); font: 600 var(--t-xs)/1.2 var(--font-ui); color: var(--ink-dim); }
   .msg { margin: 0 0 var(--s-2); }

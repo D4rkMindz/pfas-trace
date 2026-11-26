@@ -1,4 +1,4 @@
-const THIN = ' ';
+const THIN = ' ';
 export const count = (n: number): string => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, THIN);
 export const percent = (share: number): string => `${Math.round(share * 100)}%`;
 export const concentration = (v: number, unit: 'ng/l' | 'ng/kg'): string =>

@@ -4,7 +4,7 @@
   import type { Level } from '../lib/levels';
   import PlaceRecord from './PlaceRecord.svelte';
 
-  let { id, origin, onclose }: { id: number; origin: { x: number; y: number }; onclose: () => void } = $props();
+  let { id, origin, onclose, groups = {} }: { id: number; origin: { x: number; y: number }; onclose: () => void; groups?: Record<string, string> } = $props();
   let el: HTMLElement | undefined = $state();
   let place = $state<Place>();
   let failed = $state(false);
@@ -47,7 +47,7 @@
     <h2>{place.name}</h2>
     <p class="sub">{place.city}, {place.departement.name} ({place.departement.code})</p>
     {#if latest}
-      <PlaceRecord place={place.name} matrix={latest.matrix} value={latest.value} unit={latest.unit} date={latest.date} level={latest.level as Level} nearest={place.nearest} />
+      <PlaceRecord place={place.name} matrix={latest.matrix} value={latest.value} unit={latest.unit} date={latest.date} level={latest.level as Level} nearest={place.nearest} {groups} />
       <p class="pred num">Predicted for this sample: {latest.predicted == null ? 'not available' : concentration(latest.predicted, latest.unit as 'ng/l')}</p>
       <ol class="tl" aria-label="Samples by level, oldest first">
         {#each samples.slice(-60) as s, i (i)}
@@ -61,7 +61,7 @@
 </aside>
 
 <style>
-  .card { position: fixed; right: var(--s-4); top: 15rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 20rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); outline: none; }
+  .card { position: fixed; right: var(--s-4); top: 20rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 25rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); outline: none; }
   h2 { margin: 0 var(--s-6) 0 0; font: 600 var(--t-lg)/1.15 var(--font-caption); text-transform: uppercase; }
   .sub { margin: var(--s-1) 0 var(--s-4); color: var(--ink-dim); font-size: var(--t-sm); }
   .pred { margin: var(--s-3) 0; font-size: var(--t-sm); }

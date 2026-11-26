@@ -4,7 +4,7 @@ export type UnitGroup = 'water' | 'solid';
 export type Thresholds = Record<UnitGroup, [number, number]>;
 
 export const LEVEL_LABELS: Record<Level, string> = { 1: 'Below detection', 2: 'Detected', 3: 'Elevated', 4: 'High' };
-export const LEVEL_COLORS: Record<Level, string> = { 1: '#2f9552', 2: '#957700', 3: '#b2510e', 4: '#a8261d' };
+export const LEVEL_COLORS: Record<Level, string> = { 1: '#2b8748', 2: '#836400', 3: '#993e00', 4: '#901e1c' };
 
 export function levelOf(value: number, unitGroup: UnitGroup, thresholds: Thresholds): Level {
   const [a, b] = thresholds[unitGroup];

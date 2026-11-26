@@ -45,7 +45,7 @@ export interface Chapter {
 
 /** The whole-country view. App fits FRANCE_BOUNDS to the viewport for it; center and zoom are the fallback. */
 export const FRANCE = { center: [2.4, 46.6] as [number, number], zoom: 5.2 };
-const base: MapState = { camera: FRANCE, layers: { departements: false, dots: true, facilities: false, bands: false }, mode: 'measured', matrices: [], dimGreen: false, sweepYears: false };
+const base: MapState = { camera: FRANCE, layers: { departements: true, dots: false, facilities: false, bands: false }, mode: 'measured', matrices: [], dimGreen: false, sweepYears: false };
 const withMap = (m: Partial<MapState>): MapState => ({ ...base, ...m });
 
 const yearShare = (s: Story, y: number) => s.years.find((r) => r.year === y)?.detection_share ?? 0;
@@ -62,29 +62,29 @@ export const CHAPTERS: Chapter[] = [
     id: 'c1', title: 'Places tested',
     text: (s) => `Between ${s.places.first_year} and ${s.places.last_year}, labs tested ${count(s.places.count)} places in mainland France for PFAS. They took ${count(s.places.samples)} samples.`,
     figure: (s) => ({ value: s.places.count, fmt: count, caption: 'places tested' }),
-    alt: (s) => `Map of mainland France with ${count(s.places.count)} tested places as dots, over départements filled by their highest PFAS level.`,
-    map: withMap({ layers: { ...base.layers, departements: true } }),
+    alt: (s) => `Map of mainland France with départements filled by their highest PFAS level. ${count(s.places.count)} places were tested.`,
+    map: withMap({}),
   },
   {
     id: 'c2', title: 'Mostly below detection',
     text: (s) => `${percent(s.below_detection)} of those samples showed no PFAS above the lab's detection limit. Green means a lab looked and found nothing it could measure.`,
     figure: (s) => ({ value: s.below_detection, fmt: percent, caption: 'below detection' }),
     alt: (s) => `The same dots coloured by level. ${percent(s.below_detection)} of samples are level 1, drawn faded.`,
-    map: withMap({ dimGreen: true }),
+    map: withMap({ layers: { ...base.layers, dots: true }, dimGreen: true }),
   },
   {
     id: 'c3', title: 'Water types',
     text: (s) => `Most samples come from rivers and lakes (${percent(matrixShare(s, 'surface'))}) and from groundwater (${percent(matrixShare(s, 'ground'))}). Drinking water accounts for ${percent(matrixShare(s, 'drinking'))}. Soil, sediment and fish are measured in ng/kg, so they get a scale of their own.`,
     figure: (s) => ({ value: matrixShare(s, 'surface'), fmt: percent, caption: 'surface water' }),
     alt: (s) => `Dots shown for surface water, groundwater and drinking water in turn. Shares of all samples: ${percent(matrixShare(s, 'surface'))}, ${percent(matrixShare(s, 'ground'))} and ${percent(matrixShare(s, 'drinking'))}.`,
-    map: withMap({ matrices: ['surface', 'ground', 'drinking'] }),
+    map: withMap({ layers: { ...base.layers, dots: true }, matrices: ['surface', 'ground', 'drinking'] }),
   },
   {
     id: 'c4', title: 'The sources',
     text: (s) => `The data lists ${count(s.sources.classes.producers)} PFAS production sites, ${count(s.sources.classes.users)} known PFAS users and ${count(s.sources.classes.presumptive)} sites where PFAS use is likely: airports, fire training grounds, metal finishing, waste sites.`,
     figure: (s) => ({ value: totalFacilities(s), fmt: count, caption: 'listed sites' }),
     alt: (s) => `Facility pictograms by class: ${count(s.sources.classes.producers)} producers, ${count(s.sources.classes.users)} known users, ${count(s.sources.classes.presumptive)} likely users.`,
-    map: withMap({ layers: { ...base.layers, departements: true, facilities: true } }),
+    map: withMap({ layers: { ...base.layers, facilities: true } }),
   },
   {
     id: 'c5', title: 'Distance matters', guard: 'near_higher',
@@ -93,7 +93,7 @@ export const CHAPTERS: Chapter[] = [
       : `Labs detected PFAS in ${percent(s.distance.le5.detection_share)} of samples within 5 km of a producer or known user and in ${percent(s.distance.gt50.detection_share)} beyond 50 km.`,
     figure: (s) => ({ value: s.distance.le5.detection_share, fmt: percent, caption: 'detected within 5 km' }),
     alt: (s) => `Rings at 5, 25 and 50 km around producers and known users. Detection share by distance: ${percent(s.distance.le5.detection_share)} up to 5 km, ${percent(s.distance['5_25'].detection_share)} from 5 to 25 km, ${percent(s.distance['25_50'].detection_share)} from 25 to 50 km, ${percent(s.distance.gt50.detection_share)} beyond 50 km.`,
-    map: withMap({ layers: { ...base.layers, facilities: true, bands: true } }),
+    map: withMap({ layers: { ...base.layers, dots: true, facilities: true, bands: true } }),
   },
   {
     id: 'c6', title: 'Over time', guard: 'detection_rising',
@@ -108,29 +108,29 @@ export const CHAPTERS: Chapter[] = [
     },
     figure: (s) => ({ value: yearShare(s, s.places.last_full_year), fmt: percent, caption: `detected in ${s.places.last_full_year}` }),
     alt: (s) => `Dots appear year by year from ${s.places.first_year} to ${s.places.last_year}. Detection share by year: ${s.years.map((y) => `${y.year} ${percent(y.detection_share)}`).join(', ')}.`,
-    map: withMap({ sweepYears: true }),
+    map: withMap({ layers: { ...base.layers, dots: true }, sweepYears: true }),
   },
   {
     id: 'c7', title: 'Close-up',
     text: (s) => s.hotspot
-      ? `Around ${s.hotspot.name} in ${s.hotspot.city}, the median water sample within 5 km measured ${concentration(s.hotspot.median, 'ng/l')}. No other production site in the data comes close. These are measurements near the site. Proving where PFAS came from takes more than distance.`
+      ? `Around ${s.hotspot.name} in ${s.hotspot.city}, the median water sample within 5 km measured ${concentration(s.hotspot.median, 'ng/l')}. These are measurements near the site. Proving where PFAS came from takes more than distance.`
       : 'No production site in the data has enough water samples within 5 km to name a hotspot.',
     figure: (s) => s.hotspot ? { value: s.hotspot.median, fmt: (n) => concentration(n, 'ng/l'), caption: 'median within 5 km' } : { value: 0, fmt: () => '', caption: '' },
     alt: (s) => s.hotspot ? `The map zooms to ${s.hotspot.name} in ${s.hotspot.city}, with ${count(s.hotspot.samples)} water samples within 5 km.` : 'The map stays at France scale.',
-    map: withMap({ camera: 'hotspot', layers: { ...base.layers, facilities: true } }),
+    map: withMap({ camera: 'hotspot', layers: { ...base.layers, dots: true, facilities: true } }),
   },
   {
     id: 'c8', title: 'Can a model predict it?',
     text: (s) => `Our model predicts a sample's PFAS level from the industry around it. On places it never saw in training, it explains ${percent(s.model.r2)} of the variation. A typical prediction is off by a factor of ${factor(s.model.typical_factor)}. The solid dots mark predictions that missed by more than that.`,
     figure: (s) => ({ value: s.model.r2, fmt: percent, caption: 'variation explained' }),
     alt: (s) => `Dots coloured by level, solid where the model missed by more than a factor of ${factor(s.model.typical_factor)}. The model gets the level wrong for ${percent(s.model.level_mismatch_share)} of test samples.`,
-    map: withMap({ mode: 'error' }),
+    map: withMap({ layers: { ...base.layers, dots: true }, mode: 'error' }),
   },
   {
     id: 'c9', title: 'Your turn',
-    text: () => 'Your turn. Click anywhere in France to see the nearest PFAS sources and what the model expects there. Click a dot to see what labs measured.',
+    text: () => { const t = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'; return `Your turn. ${t} anywhere in France to see the nearest PFAS sources and what the model expects there. ${t} a dot to see what labs measured.`; },
     alt: () => 'The free map opens with filters, a place inspector and a drop point for the model.',
-    map: withMap({ layers: { ...base.layers, departements: true, facilities: true } }),
+    map: withMap({ layers: { ...base.layers, departements: false, dots: true, facilities: true } }),
   },
 ];
 

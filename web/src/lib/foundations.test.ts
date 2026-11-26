@@ -31,11 +31,11 @@ describe('level ramp', () => {
 });
 
 describe('format', () => {
-  it('thin-space thousands', () => expect(count(729000)).toBe('729 000'));
+  it('thin-space thousands', () => expect(count(729000)).toBe('729 000'));
   it('whole percents', () => expect(percent(0.7149)).toBe('71%'));
   it('units', () => {
-    expect(concentration(1234.4, 'ng/l')).toBe('1 234 ng/l');
-    expect(concentration(3.5, 'ng/kg')).toBe('3.5 ng/kg');
+    expect(concentration(1234.4, 'ng/l')).toBe('1 234 ng/l');
+    expect(concentration(3.5, 'ng/kg')).toBe('3.5 ng/kg');
   });
 });
 

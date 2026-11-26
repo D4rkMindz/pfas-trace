@@ -307,17 +307,17 @@ Percentages are whole numbers, counts use thin-space thousands. Each chapter mak
 
 | # | Map state (focal move) | Copy |
 |---|---|---|
-| 1 | All location dots appear at France zoom | Between {first_year} and {last_year}, labs tested {places} places in mainland France for PFAS. They took {samples} samples. |
+| 1 | Flat-coloured départements at France zoom, no dots | Between {first_year} and {last_year}, labs tested {places} places in mainland France for PFAS. They took {samples} samples. |
 | 2 | Dots coloured by level, green ones dimmed | {below_detection}% of those samples showed no PFAS above the lab's detection limit. Green means a lab looked and found nothing it could measure. |
 | 3 | Dots filtered per matrix in turn (surface, ground, drinking) | Most samples come from rivers and lakes ({surface}) and from groundwater ({ground}). Drinking water accounts for {drinking}. Soil, sediment and fish are measured in ng/kg, so they get a scale of their own. |
-| 4 | Facilities appear by class | The data lists {producers} PFAS production sites, {users} known PFAS users and {presumptive} sites where PFAS use is likely: airports, fire training grounds, metal finishing, waste sites. |
+| 4 | Facilities appear by class over the départements | The data lists {producers} PFAS production sites, {users} known PFAS users and {presumptive} sites where PFAS use is likely: airports, fire training grounds, metal finishing, waste sites. |
 | 5 | Bands of 5, 25 and 50 km around producers and users, plus a 4-bar detection chart | `near_higher`: Within 5 km of a producer or known user, labs detected PFAS in {d5}% of samples. Beyond 50 km, that drops to {d50}%. Otherwise: Labs detected PFAS in {d5}% of samples within 5 km of a producer or known user and in {d50}% beyond 50 km. |
 | 6 | Year ruler animates, dots by year | Labs took {n_first} samples in {first_year} and {n_peak} in {peak_year}. More testing finds more PFAS, so watch the share: {s_first}% detected in {first_year}, {s_last}% in {last_full_year}. (`detection_rising` false: the second sentence reads "The share of detections went from {s_first}% to {s_last}%.") |
-| 7 | Camera flies to the hotspot facility | Around {facility_name} in {city}, the median water sample within 5 km measured {median} ng/l. No other production site in the data comes close. These are measurements near the site. Proving where PFAS came from takes more than distance. |
+| 7 | Camera flies to the hotspot facility | Around {facility_name} in {city}, the median water sample within 5 km measured {median} ng/l. These are measurements near the site. Proving where PFAS came from takes more than distance. |
 | 8 | Dots coloured by model error | Our model predicts a sample's PFAS level from the industry around it. On places it never saw in training, it explains {r2}% of the variation. A typical prediction is off by a factor of {factor}. The outlined dots show where it got the level wrong. |
-| 9 | Département fields fade, free-map controls slide in | Your turn. Click anywhere in France to see the nearest PFAS sources and what the model expects there. Click a dot to see what labs measured. |
+| 9 | Département fields fade (off), free-map controls slide in | Your turn. Click anywhere in France to see the nearest PFAS sources and what the model expects there. Click a dot to see what labs measured. |
 
-Départements carry the fill in chapters 1, 4 and 9, using `departements[].level`. The legend
+Départements carry the fill in chapters 1 and 4 and sit faded (35% opacity) under the dots in chapters 2, 3, 5, 6, 7 and 8, using `departements[].level`. The legend
 says: "Colour: the highest level found in at least 1 in 10 samples."
 
 Footnote (chapter 2 and the legend's info button): "Levels 3 and 4 start at the EU drinking-water limits:

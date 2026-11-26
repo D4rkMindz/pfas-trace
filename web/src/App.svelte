@@ -5,7 +5,7 @@
   import { animate } from './lib/spring';
   import { CHAPTERS, FRANCE, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
   import { FRANCE_BOUNDS } from './map/style';
-  import { LEVEL_RGB, bandLayers, pendingRing, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
+  import { LEVEL_RGB, bandLayers, pendingRing, divergingRgb, departementLayer, facilityLayer, hotspotLabel, locationLayer, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
   import Controls from './ui/Controls.svelte';
   import Inspector from './ui/Inspector.svelte';
@@ -60,9 +60,10 @@
 
   const layers = $derived([
     card?.kind === 'point' && pendingRing(card),
-    ms.layers.departements && departements && departementLayer(departements, levels),
+    ms.layers.departements && departements && departementLayer(departements, levels, ms.layers.dots ? 0.35 : 1),
     ms.layers.dots && buffers && locationLayer(buffers),
     ms.layers.bands && sources.length > 0 && bandLayers(sources),
+    !free && ms.camera === 'hotspot' && story?.hotspot && [bandLayers([story.hotspot], [5]), hotspotLabel(story.hotspot)],
     ms.layers.facilities && facilities && facilityLayer(facilities as never, free ? facShow : [true, true, true]),
   ].flat().filter(Boolean));
 
@@ -179,6 +180,8 @@
     return () => removeEventListener('keydown', h);
   });
   $effect(() => { if (!free) card = null; });
+  const groups = $derived(Object.fromEntries((meta?.source_groups ?? []).map((g) => [g.name, g.label])));
+  const WATER = { surface: 'Surface water', ground: 'Groundwater', drinking: 'Drinking water' } as Record<string, string>;
   const matrixName = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.name ?? '');
 
   function skip() {
@@ -219,7 +222,7 @@
 {#if crosshair && free}<div class="cross" aria-hidden="true"></div>{/if}
 <SkipLink onskip={skip} />
 <MapView {layers} onready={(m, o) => ready(m, o as never)} />
-<Legend cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
+<Legend sites={ms.layers.facilities} cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
 {#if free && meta}
   <Controls matrices={meta.matrices} bind:codes={freeCodes} bind:mode={freeMode} bind:facilities={facShow} onfly={flyTo} />
 {/if}
@@ -228,16 +231,19 @@
   <StoryCaption chapter={CHAPTERS[active]!} {story} />
 {/if}
 {#if free && card?.kind === 'place'}
-  {#key card.id}<Inspector bind:this={inspector} id={card.id} origin={card.origin} onclose={close} />{/key}
+  {#key card.id}<Inspector bind:this={inspector} id={card.id} origin={card.origin} onclose={close} {groups} />{/key}
 {:else if free && card?.kind === 'point' && matrixName}
-  <WhatIf lon={card.lon} lat={card.lat} matrix={matrixName} year={last} onclose={close} />
+  <WhatIf lon={card.lon} lat={card.lat} matrix={matrixName} year={last} onclose={close} {groups} />
 {/if}
 <span class="sr" role="status">{unavailable ? status : ''}</span>
+{#if !free && cycle}<p class="cyc" aria-hidden="true">{WATER[cycle] ?? cycle}</p>{/if}
 <YearRuler {first} {last} bind:from bind:to />
 
 <style>
   :global(*, *::before, *::after) { box-sizing: border-box; }
   :global(html, body) { margin: 0; min-height: 100%; }
   .cross { position: fixed; left: 50%; top: 50%; inline-size: 2rem; block-size: 2rem; margin: -1rem 0 0 -1rem; z-index: 3; pointer-events: none; background: linear-gradient(var(--slate), var(--slate)) center / 2px 100% no-repeat, linear-gradient(var(--slate), var(--slate)) center / 100% 2px no-repeat; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+  .cyc { position: fixed; top: 5rem; left: var(--s-4); z-index: 4; margin: 0; padding: var(--s-1) var(--s-3); background: var(--land); color: var(--ink); font: 600 var(--t-sm)/1.4 var(--font-caption); text-transform: uppercase; letter-spacing: 0.04em; border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+  @media (max-width: 40rem) { .cyc { top: 7rem; left: var(--s-2); } }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

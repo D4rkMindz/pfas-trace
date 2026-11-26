@@ -94,7 +94,9 @@ def make_fixture(root: Path, n_locations: int = 2000, n_samples: int = 40000, n_
     mlflow.set_registry_uri(uri)
     if MlflowClient().get_experiment_by_name("serving-tests") is None:
         MlflowClient().create_experiment("serving-tests", artifact_location=(root / "mlartifacts").as_uri())
-    name, _ = train_champion("sklearn", name="pfas-trace")
+    name, run_id = train_champion("sklearn", name="pfas-trace")
+    MlflowClient().log_metric(run_id, "r2", 0.5)
+    MlflowClient().log_metric(run_id, "rmse", 1.0)
     champion = Champion.load(name, "champion")
     table = score_all(features, tokens, champion, "fixture")
     table.to_parquet(data / "predictions.parquet", index=False)

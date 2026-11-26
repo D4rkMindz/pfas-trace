@@ -96,7 +96,7 @@ def build_story(snap: Snapshot, evaluation: tuple[dict, pd.DataFrame] | None = N
         shares = [float((lv == k).mean()) if len(lv) else 0.0 for k in (1, 2, 3, 4)]
         reach = [float((lv >= k).mean()) if len(lv) else 0.0 for k in (1, 2, 3, 4)]
         departements.append({"code": d["code"], "samples": len(lv), "shares": shares,
-                             "level": max((k for k in (1, 2, 3, 4) if reach[k - 1] >= 0.1), default=1)})
+                             "level": max((k for k in (1, 2, 3, 4) if reach[k - 1] >= 0.1), default=1) if len(lv) else None})
 
     share = {y["year"]: y["detection_share"] for y in years}
     last_full = max(full, default=years[-1]["year"] if years else 0)

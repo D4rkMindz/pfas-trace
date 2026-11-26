@@ -104,4 +104,4 @@ def test_departements_including_empty():
     d = build_story(snap(), EVAL)["departements"]
     assert d[0] == {"code": "01", "samples": 12, "shares": [5 / 12, 2 / 12, 3 / 12, 2 / 12], "level": 4}
     assert d[1] == {"code": "02", "samples": 6, "shares": [5 / 6, 1 / 6, 0, 0], "level": 2}
-    assert d[2] == {"code": "03", "samples": 0, "shares": [0, 0, 0, 0], "level": 1}
+    assert d[2] == {"code": "03", "samples": 0, "shares": [0, 0, 0, 0], "level": None}

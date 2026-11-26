@@ -62,8 +62,8 @@ def _split(X, frame) -> Split:
                  matrix=frame["matrix"].to_numpy(), frame=frame)
 
 
-def _log_pickled_model(model, example) -> None:
-    mlflow.pytorch.log_model(model.to("cpu").eval(), name="model", serialization_format="pickle")
+def _log_exported_model(model, example) -> None:
+    mlflow.pytorch.log_model(model.to("cpu").eval(), name="model", serialization_format="pt2", input_example=example)
 
 
 def train_champion(family: str, name: str | None = None, with_matrix: bool = False, pickled: bool = True) -> tuple[str, str]:
@@ -129,8 +129,8 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
             preprocessors = {"facility_tokens": te, "matrix_encoder": matrix_encoder, "context": context}
         else:
             raise ValueError(family)
-        # fit_and_log logs an exported graph (forward only); pickle keeps `outputs` (p_nonzero, attention).
-        with mock.patch.object(training, "_log_model", _log_pickled_model if pickled else training._log_model):
+        # fit_and_log logs pickle (keeps `outputs`); pickled=False logs an exported graph (forward only), as older runs did.
+        with mock.patch.object(training, "_log_model", training._log_model if pickled else _log_exported_model):
             result = fit_and_log(model, _split(build(fit_df), fit_df), _split(build(val_df), val_df),
                                  _split(build(test_df), test_df), config, run_name=family,
                                  preprocessors=preprocessors)

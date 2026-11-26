@@ -4,7 +4,7 @@ import type { Level } from './levels';
 /** Mirrors §8.3 of the design doc. JSON keys are snake_case, shares are 0..1 fractions. */
 export interface BandStat { samples: number; detection_share: number; median: number }
 export interface Story {
-  places: { count: number; first_year: number; last_year: number; samples: number };
+  places: { count: number; first_year: number; last_year: number; last_full_year: number; samples: number };
   below_detection: number;
   /** `code` joins to /api/meta matrices; `key` names the three water kinds chapter 3 reads. */
   matrices: { code: number; key: 'surface' | 'ground' | 'drinking' | 'soil' | 'sediment' | 'fish' | string; samples: number }[];
@@ -16,7 +16,7 @@ export interface Story {
   years: { year: number; samples: number; detection_share: number }[];
   hotspot: { facility_id: number; name: string; city: string; lon: number; lat: number; median: number; samples: number } | null;
   model: { r2: number; rmse: number; typical_factor: number; level_mismatch_share: number };
-  departements: { code: string; samples: number; shares: [number, number, number, number]; level: Level }[];
+  departements: { code: string; samples: number; shares: [number, number, number, number]; level: Level | null }[];
   guards: { near_higher: boolean; detection_rising: boolean };
 }
 
@@ -47,11 +47,6 @@ const FRANCE = { center: [2.4, 46.6] as [number, number], zoom: 5.2 };
 const base: MapState = { camera: FRANCE, layers: { departements: false, dots: true, facilities: false, bands: false }, mode: 'measured', matrices: [], dimGreen: false, sweepYears: false };
 const withMap = (m: Partial<MapState>): MapState => ({ ...base, ...m });
 
-/** The last year with a full 12 months of samples: the final year is partial when it is the current one. */
-export function lastFullYear(s: Story, thisYear = new Date().getFullYear()): number {
-  const y = s.places.last_year;
-  return y < thisYear ? y : y - 1;
-}
 const yearShare = (s: Story, y: number) => s.years.find((r) => r.year === y)?.detection_share ?? 0;
 const peak = (s: Story) => s.years.reduce((a, b) => (b.samples > a.samples ? b : a), s.years[0] ?? { year: s.places.first_year, samples: 0, detection_share: 0 });
 const matrixShare = (s: Story, key: string) => {
@@ -102,13 +97,13 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'c6', title: 'Over time', guard: 'detection_rising',
     text: (s, rising) => {
-      const f = s.places.first_year, lf = lastFullYear(s), p = peak(s);
+      const f = s.places.first_year, lf = s.places.last_full_year, p = peak(s);
       const head = `Labs took ${count(s.years.find((r) => r.year === f)?.samples ?? 0)} samples in ${f} and ${count(p.samples)} in ${p.year}.`;
       return rising
         ? `${head} More testing finds more PFAS, so watch the share: ${percent(yearShare(s, f))} detected in ${f}, ${percent(yearShare(s, lf))} in ${lf}.`
         : `${head} The share of detections went from ${percent(yearShare(s, f))} to ${percent(yearShare(s, lf))}.`;
     },
-    figure: (s) => ({ value: yearShare(s, lastFullYear(s)), fmt: percent, caption: `detected in ${lastFullYear(s)}` }),
+    figure: (s) => ({ value: yearShare(s, s.places.last_full_year), fmt: percent, caption: `detected in ${s.places.last_full_year}` }),
     alt: (s) => `Dots appear year by year from ${s.places.first_year} to ${s.places.last_year}. Detection share by year: ${s.years.map((y) => `${y.year} ${percent(y.detection_share)}`).join(', ')}.`,
     map: withMap({ sweepYears: true }),
   },

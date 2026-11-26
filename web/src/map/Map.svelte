@@ -5,7 +5,7 @@
   import { Protocol } from 'pmtiles';
   import { FRANCE_BOUNDS, buildStyle } from './style';
 
-  let { layers = [], onready }: { layers?: unknown[]; onready?: (m: maplibregl.Map) => void } = $props();
+  let { layers = [], onready }: { layers?: unknown[]; onready?: (m: maplibregl.Map, o: MapboxOverlay) => void } = $props();
   let el: HTMLDivElement;
   let overlay: MapboxOverlay | undefined;
 
@@ -21,7 +21,7 @@
     map.on('error', () => {});
     overlay = new MapboxOverlay({ interleaved: true, layers: layers as never });
     map.addControl(overlay as never);
-    onready?.(map);
+    onready?.(map, overlay);
     return () => { overlay?.finalize(); overlay = undefined; map.remove(); maplibregl.removeProtocol('pmtiles'); };
   });
   $effect(() => { overlay?.setProps({ layers: layers as never }); });

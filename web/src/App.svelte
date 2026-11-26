@@ -1,7 +1,7 @@
 <script lang="ts">
   import type * as maplibregl from 'maplibre-gl';
   import { fetchFacilities, fetchHealth, fetchLocations, fetchMeta, fetchSamples, fetchStory, type Columns, type Meta } from './lib/api';
-  import { levelOf } from './lib/levels';
+  import { levelOf, type Level } from './lib/levels';
   import { animate } from './lib/spring';
   import { CHAPTERS, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
   import { LEVEL_RGB, bandLayers, pendingRing, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
@@ -43,7 +43,7 @@
   const ms = $derived(CHAPTERS[free ? CHAPTERS.length - 1 : active]!.map);
   const first = $derived(story?.places.first_year ?? 2010);
   const last = $derived(story?.places.last_year ?? 2026);
-  const levels = $derived(Object.fromEntries((story?.departements ?? []).map((d) => [d.code, d.level])));
+  const levels = $derived(Object.fromEntries((story?.departements ?? []).map((d) => [d.code, d.level])) as Record<string, Level | null>);
   const mode = $derived(free ? freeMode : ms.mode);
   const codes = $derived.by(() => {
     if (free) return freeCodes;
@@ -138,20 +138,30 @@
   const freeGroup = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.unit_group ?? 'water');
   const flyTo = (c: [string, number, number, string]) => (reduce() ? map?.jumpTo({ center: [c[1], c[2]], zoom: 11 }) : map?.flyTo({ center: [c[1], c[2]], zoom: 11 }));
 
-  // Dots are not picked through deck: the nearest visible dot within 8 px wins, else the click is a what-if point.
-  function onclick(e: maplibregl.MapMouseEvent) {
+  // GPU picking: one pickObject call, O(1) on the CPU. A miss is a what-if point.
+  let overlay: { pickObject: (o: { x: number; y: number; radius: number; layerIds: string[] }) => { index: number } | null } | undefined;
+  let crosshair = $state(false);
+  let opener: Element | null = null;
+  function pickAt(x: number, y: number, lon: number, lat: number) {
     if (!free) return;
-    const b = buffers;
-    let id = -1, best = 64;
-    if (b) for (let i = 0; i < b.n; i++) {
-      if (!b.show[i]) continue;
-      const p = map!.project([b.positions[2 * i]!, b.positions[2 * i + 1]!]);
-      const d = (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
-      if (d < best) { best = d; id = i; }
-    }
-    card = id >= 0 ? { kind: 'place', id, origin: { x: e.point.x, y: e.point.y } } : { kind: 'point', lon: e.lngLat.lng, lat: e.lngLat.lat };
+    opener = document.activeElement;
+    const hit = overlay?.pickObject({ x, y, radius: 8, layerIds: ['locations'] });
+    card = hit && hit.index >= 0 ? { kind: 'place', id: hit.index, origin: { x, y } } : { kind: 'point', lon, lat };
   }
-  const close = () => { card = null; };
+  const onclick = (e: maplibregl.MapMouseEvent) => pickAt(e.point.x, e.point.y, e.lngLat.lng, e.lngLat.lat);
+  // Keyboard: the canvas shows a crosshair while focused; arrows and +/- are MapLibre's own, Enter clicks the centre.
+  function ready(m: maplibregl.Map, o: typeof overlay) {
+    map = m; overlay = o; m.on('click', onclick);
+    const c = m.getCanvas();
+    c.addEventListener('focus', () => (crosshair = true));
+    c.addEventListener('blur', () => (crosshair = false));
+    c.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const p = m.project(m.getCenter());
+      pickAt(p.x, p.y, m.getCenter().lng, m.getCenter().lat);
+    });
+  }
+  const close = () => { card = null; (opener as HTMLElement | null)?.focus?.(); };
   $effect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && card) { if (inspector) inspector.fold(); else close(); } };
     addEventListener('keydown', h);
@@ -176,7 +186,7 @@
     fetchHealth(s).then((h) => (status = `API ${h.status}`), failed);
     fetch('/geo/departements.geojson', { signal: s }).then((r) => r.json()).then((g) => (departements = g), () => {});
     // The story is optional for the map: without it the chapters stay hidden.
-    fetchStory(s).then((x) => (story = x as unknown as Story), () => {});
+    fetchStory(s).then((x) => (story = x), () => {});
     (async () => {
       const [m, locs] = await Promise.all([fetchMeta(s), fetchLocations(s)]);
       meta = m;
@@ -194,7 +204,8 @@
   });
 </script>
 
-<MapView {layers} onready={(m) => { map = m; m.on('click', onclick); }} />
+<MapView {layers} onready={(m, o) => ready(m, o as never)} />
+{#if crosshair && free}<div class="cross" aria-hidden="true"></div>{/if}
 <SkipLink onskip={skip} />
 <Legend cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
 {#if free && meta}
@@ -215,5 +226,6 @@
 <style>
   :global(*, *::before, *::after) { box-sizing: border-box; }
   :global(html, body) { margin: 0; min-height: 100%; }
+  .cross { position: fixed; left: 50%; top: 50%; inline-size: 2rem; block-size: 2rem; margin: -1rem 0 0 -1rem; z-index: 3; pointer-events: none; background: linear-gradient(var(--slate), var(--slate)) center / 2px 100% no-repeat, linear-gradient(var(--slate), var(--slate)) center / 100% 2px no-repeat; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

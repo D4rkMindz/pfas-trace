@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CHAPTERS, chapterIndex, lastFullYear, renderText, type Story } from './story';
+import { CHAPTERS, chapterIndex, renderText, type Story } from './story';
 
 const band = (n: number, d: number) => ({ samples: n, detection_share: d, median: 1.5 });
 const fixture: Story = {
-  places: { count: 41234, first_year: 2010, last_year: 2026, samples: 812345 },
+  places: { count: 41234, first_year: 2010, last_year: 2026, last_full_year: 2025, samples: 812345 },
   below_detection: 0.71,
   matrices: [{ code: 1, key: 'surface', samples: 500 }, { code: 2, key: 'ground', samples: 300 }, { code: 3, key: 'drinking', samples: 100 }, { code: 4, key: 'soil', samples: 100 }],
   sources: { classes: { producers: 24, users: 310, presumptive: 5120 }, groups: [{ group: 'airport', count: 90 }] },
@@ -39,9 +39,8 @@ describe('story chapters', () => {
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('10% detected in 2010, 33% in 2025');
     expect(renderText(CHAPTERS[5]!, { ...fixture, guards: { ...fixture.guards, detection_rising: false } })).toContain('went from 10% to 33%');
   });
-  it('finds the last full year and parses hashes', () => {
-    expect(lastFullYear(fixture, 2026)).toBe(2025);
-    expect(lastFullYear(fixture, 2027)).toBe(2026);
+  it('uses the server last full year and parses hashes', () => {
+    expect(renderText(CHAPTERS[5]!, fixture)).toContain('33% in 2025');
     expect(chapterIndex('#c3')).toBe(2);
     expect(chapterIndex('#map')).toBe(-1);
   });

@@ -1,3 +1,4 @@
+import type { Story } from './story';
 import { DataType, tableFromIPC, type Table } from 'apache-arrow';
 
 export interface Health { status: 'ok' | 'starting'; versions: Record<string, unknown> }
@@ -10,7 +11,6 @@ export interface Meta {
   champion: { version: string; run_name: string; family: string; test_rmse: number; test_r2: number };
   [k: string]: unknown;
 }
-export type Story = Record<string, unknown>;
 export interface Facility {
   facility_id: number; name: string; city: string; category: string; type: string; source_group: string; distance_km: number;
 }

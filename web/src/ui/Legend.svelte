@@ -16,6 +16,10 @@
         <span class="txt"><b>{LEVEL_LABELS[l]}</b><span class="num">{ranges[l]}</span></span>
       </li>
     {/each}
+    <li class="none">
+      <span class="sw" aria-hidden="true"></span>
+      <span class="txt"><b>No data</b></span>
+    </li>
   </ol>
   <div class="foot">
     <span>{unit}{group === 'solid' ? ', quartiles of detected values' : ''}</span>
@@ -35,12 +39,14 @@
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
   li { display: flex; align-items: center; gap: var(--s-2); }
   .sw { display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; flex: none; background: var(--c); color: #fff; font: 600 var(--t-sm)/1 var(--font-caption); border-radius: 1px; }
+  .none .sw { background: rgb(200 206 212); }
   .txt { display: flex; justify-content: space-between; flex: 1; gap: var(--s-2); }
   .txt b { font-weight: 600; }
   .txt span { color: var(--ink-dim); }
   .foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--sea); color: var(--ink-dim); }
-  button { inline-size: 1.5rem; block-size: 1.5rem; border: 1px solid var(--ink-dim); background: transparent; border-radius: 50%; font: italic 600 var(--t-sm)/1 var(--font-ui); cursor: pointer; transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
+  button { inline-size: 1.5rem; block-size: 1.5rem; touch-action: manipulation; border: 1px solid var(--ink-dim); background: transparent; border-radius: 50%; font: italic 600 var(--t-sm)/1 var(--font-ui); cursor: pointer; transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
   button:hover, button[aria-expanded='true'] { background: var(--slate); color: var(--on-slate); }
   .note { margin: var(--s-2) 0 0; line-height: 1.5; color: var(--ink); max-inline-size: 36ch; }
+  @media (max-width: 45rem) { button { inline-size: 2.75rem; block-size: 2.75rem; } }
   @media (max-width: 40rem) { .legend { inline-size: 9.5rem; top: var(--s-2); right: var(--s-2); } .txt span { display: none; } }
 </style>

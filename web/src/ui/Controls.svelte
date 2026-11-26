@@ -18,10 +18,14 @@
   }
   const classes = ['Producers', 'Known users', 'Likely users'];
   const modes: [Mode, string][] = [['measured', 'Measured'], ['predicted', 'Predicted'], ['error', 'Model error']];
+  let open = $state(false);
+  let opener: HTMLButtonElement | undefined = $state();
   const rgb = (c: readonly number[]) => `rgb(${c.join(',')})`;
 </script>
 
-<section class="controls" aria-label="Map controls">
+<button type="button" class="open" bind:this={opener} aria-expanded={open} aria-controls="controls-sheet" onclick={() => (open = !open)}>Controls</button>
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && open) { open = false; opener?.focus(); } }} />
+<section id="controls-sheet" class="controls" class:shut={!open} aria-label="Map controls">
   <Search onpick={onfly} />
   {#each groups as { g, items } (g)}
     <fieldset>
@@ -64,5 +68,6 @@
   .div { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--s-2); margin-block-start: var(--s-2); font-size: var(--t-xs); color: var(--ink-dim); }
   .div i { grid-column: 1 / -1; block-size: 0.5rem; background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos)); }
   .div span:last-child { text-align: right; }
-  @media (max-width: 45rem) { .controls { inset: auto var(--s-2) 4.25rem var(--s-2); inline-size: auto; max-block-size: 40dvh; } .chip span { min-block-size: 2.75rem; line-height: 2.25rem; } }
+  .open { display: none; }
+  @media (max-width: 45rem) { .open { display: block; position: fixed; top: 3.5rem; left: var(--s-2); z-index: 5; min-block-size: 2.75rem; padding: 0 var(--s-4); background: var(--slate); color: var(--on-slate); border: 0; border-radius: var(--radius); font: inherit; touch-action: manipulation; } .open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } .controls.shut { display: none; } .controls { inset: auto var(--s-2) 4.25rem var(--s-2); inline-size: auto; max-block-size: 40dvh; } .chip span { min-block-size: 2.75rem; line-height: 2.25rem; } }
 </style>

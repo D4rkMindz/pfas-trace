@@ -6,14 +6,16 @@ const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => pars
 export const LEVEL_RGB: Record<Level, [number, number, number]> = { 1: rgb(LEVEL_COLORS[1]), 2: rgb(LEVEL_COLORS[2]), 3: rgb(LEVEL_COLORS[3]), 4: rgb(LEVEL_COLORS[4]) };
 const SLATE: [number, number, number] = [44, 58, 72];
 const NONE: [number, number, number, number] = [0, 0, 0, 0];
+/** Départements without samples: a flat neutral, named in the legend. */
+export const NO_DATA: [number, number, number, number] = [200, 206, 212, 235];
 
 /** Département fields: fill by level (optional meta `level`), 1 px white lines. */
-export function departementLayer(geojson: unknown, levelByCode: Record<string, Level | undefined>, opacity = 1) {
+export function departementLayer(geojson: unknown, levelByCode: Record<string, Level | null | undefined>, opacity = 1) {
   return new GeoJsonLayer({
     id: 'departements', data: geojson as never, pickable: false, opacity,
     getFillColor: (f: { properties: { code: string } }) => {
       const l = levelByCode[f.properties.code];
-      return l ? [...LEVEL_RGB[l], 235] : NONE;
+      return l ? [...LEVEL_RGB[l], 235] : l === null ? NO_DATA : NONE;
     },
     getLineColor: [255, 255, 255, 255], getLineWidth: 1, lineWidthUnits: 'pixels',
     updateTriggers: { getFillColor: levelByCode },

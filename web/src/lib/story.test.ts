@@ -37,7 +37,7 @@ describe('story chapters', () => {
     expect(renderText(CHAPTERS[4]!, fixture)).toContain('drops to 18%');
     expect(renderText(CHAPTERS[4]!, { ...fixture, guards: { ...fixture.guards, near_higher: false } })).not.toContain('drops');
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('10% detected in 2010, 33% in 2025');
-    expect(renderText(CHAPTERS[5]!, { ...fixture, guards: { ...fixture.guards, detection_rising: false } })).toContain('went from 10% to 33%');
+    expect(renderText(CHAPTERS[5]!, { ...fixture, guards: { ...fixture.guards, detection_rising: false } })).toContain('went from 10% in 2010 to 33% in 2025');
   });
   it('uses the server last full year and parses hashes', () => {
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('33% in 2025');

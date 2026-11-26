@@ -43,7 +43,8 @@ export interface Chapter {
   map: MapState;
 }
 
-const FRANCE = { center: [2.4, 46.6] as [number, number], zoom: 5.2 };
+/** The whole-country view. App fits FRANCE_BOUNDS to the viewport for it; center and zoom are the fallback. */
+export const FRANCE = { center: [2.4, 46.6] as [number, number], zoom: 5.2 };
 const base: MapState = { camera: FRANCE, layers: { departements: false, dots: true, facilities: false, bands: false }, mode: 'measured', matrices: [], dimGreen: false, sweepYears: false };
 const withMap = (m: Partial<MapState>): MapState => ({ ...base, ...m });
 
@@ -101,7 +102,9 @@ export const CHAPTERS: Chapter[] = [
       const head = `Labs took ${count(s.years.find((r) => r.year === f)?.samples ?? 0)} samples in ${f} and ${count(p.samples)} in ${p.year}.`;
       return rising
         ? `${head} More testing finds more PFAS, so watch the share: ${percent(yearShare(s, f))} detected in ${f}, ${percent(yearShare(s, lf))} in ${lf}.`
-        : `${head} The share of detections went from ${percent(yearShare(s, f))} to ${percent(yearShare(s, lf))}.`;
+        : percent(yearShare(s, f)) === percent(yearShare(s, lf))
+          ? `${head} The share of detections stayed at ${percent(yearShare(s, lf))} from ${f} to ${lf}.`
+          : `${head} The share of detections went from ${percent(yearShare(s, f))} in ${f} to ${percent(yearShare(s, lf))} in ${lf}.`;
     },
     figure: (s) => ({ value: yearShare(s, s.places.last_full_year), fmt: percent, caption: `detected in ${s.places.last_full_year}` }),
     alt: (s) => `Dots appear year by year from ${s.places.first_year} to ${s.places.last_year}. Detection share by year: ${s.years.map((y) => `${y.year} ${percent(y.detection_share)}`).join(', ')}.`,

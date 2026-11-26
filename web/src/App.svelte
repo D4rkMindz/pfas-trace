@@ -3,7 +3,8 @@
   import { fetchFacilities, fetchHealth, fetchLocations, fetchMeta, fetchSamples, fetchStory, type Columns, type Meta } from './lib/api';
   import { levelOf, type Level } from './lib/levels';
   import { animate } from './lib/spring';
-  import { CHAPTERS, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
+  import { CHAPTERS, FRANCE, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
+  import { FRANCE_BOUNDS } from './map/style';
   import { LEVEL_RGB, bandLayers, pendingRing, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
   import Controls from './ui/Controls.svelte';
@@ -93,14 +94,16 @@
 
   $effect(() => {
     if (worker) performance.mark('filter-start');
-    worker?.postMessage({ filter: { matrices: [...codes], yearFrom: from, yearTo: to, colourMode: mode === 'error' ? 'error' : free ? mode : 'measured' } });
+    worker?.postMessage({ filter: { matrices: [...codes], yearFrom: from, yearTo: to, colourMode: free ? mode : ms.mode === 'error' ? 'error' : 'measured' } });
   });
 
   // Camera: one focal move per chapter, a cut under prefers-reduced-motion.
   $effect(() => {
     const cam = ms.camera === 'hotspot' ? (story?.hotspot ? { center: [story.hotspot.lon, story.hotspot.lat] as [number, number], zoom: 10 } : CHAPTERS[0]!.map.camera as { center: [number, number]; zoom: number }) : ms.camera;
     if (!map) return;
-    const o = { center: cam.center, zoom: cam.zoom };
+    // The country view fits the viewport (projector to phone), clear of the caption and year ruler.
+    const fit = cam === FRANCE ? map.cameraForBounds(FRANCE_BOUNDS, { padding: { top: 24, right: 24, bottom: 140, left: 24 } }) : undefined;
+    const o = fit?.center && fit.zoom !== undefined ? { center: fit.center, zoom: fit.zoom } : { center: cam.center, zoom: cam.zoom };
     if (reduce()) map.jumpTo(o); else map.flyTo({ ...o, essential: false });
   });
 
@@ -159,9 +162,11 @@
   function ready(m: maplibregl.Map, o: typeof overlay) {
     map = m; overlay = o; m.on('click', onclick);
     const c = m.getCanvas();
-    c.addEventListener('focus', () => (crosshair = true));
+    // Keyboard focus only: a mouse click also focuses the canvas, and the pointer is its own crosshair.
+    c.addEventListener('focus', () => (crosshair = c.matches(':focus-visible')));
     c.addEventListener('blur', () => (crosshair = false));
     c.addEventListener('keydown', (e) => {
+      crosshair = true;
       if (e.key !== 'Enter') return;
       const p = m.project(m.getCenter());
       pickAt(p.x, p.y, m.getCenter().lng, m.getCenter().lat);

@@ -61,7 +61,7 @@
 </aside>
 
 <style>
-  .card { position: fixed; right: var(--s-4); top: 12rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 17rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); outline: none; }
+  .card { position: fixed; right: var(--s-4); top: 15rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 20rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); outline: none; }
   h2 { margin: 0 var(--s-6) 0 0; font: 600 var(--t-lg)/1.15 var(--font-caption); text-transform: uppercase; }
   .sub { margin: var(--s-1) 0 var(--s-4); color: var(--ink-dim); font-size: var(--t-sm); }
   .pred { margin: var(--s-3) 0; font-size: var(--t-sm); }

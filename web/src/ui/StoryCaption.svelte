@@ -11,7 +11,8 @@
   $effect(() => {
     const to = fig?.value ?? 0;
     if (reduce) { shown = to; return; }
-    return animate(shown, to, (v) => (shown = v));
+    // From 0 each chapter: figures change unit (count, percent, ng/l), so tweening across them shows nonsense.
+    return animate(0, to, (v) => (shown = v));
   });
 </script>
 

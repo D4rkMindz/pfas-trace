@@ -18,7 +18,8 @@
     maplibregl.addProtocol('pmtiles', protocol.tile);
     const map = new maplibregl.Map({
       container: el, style: buildStyle(), center: [2.4, 46.6], zoom: 5.2, minZoom: 4, maxZoom: 14,
-      maxBounds: [[FRANCE_BOUNDS[0][0] - 1, FRANCE_BOUNDS[0][1] - 1], [FRANCE_BOUNDS[1][0] + 1, FRANCE_BOUNDS[1][1] + 1]],
+      // Generous bounds: MapLibre zooms in until the viewport fits inside maxBounds, so a tight box crops France on wide screens.
+      maxBounds: [[FRANCE_BOUNDS[0][0] - 14, FRANCE_BOUNDS[0][1] - 7], [FRANCE_BOUNDS[1][0] + 14, FRANCE_BOUNDS[1][1] + 7]],
       attributionControl: { compact: true },
     });
     // MapLibre 6 dropped `map.transform`, which @deck.gl/mapbox 9.4 reads (viewport height) on every interleaved frame.

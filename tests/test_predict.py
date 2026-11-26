@@ -1,0 +1,55 @@
+"""Batch predictor against tiny champions in sqlite MLflow and parquet storage."""
+import pandas as pd
+import pytest
+
+from helpers import fake_features, fake_tokens, train_champion
+from pfas_trace import predict
+from pfas_trace.model import Champion
+from pfas_trace.repository.features import FACILITY_TOKENS_TABLE, FEATURE_TABLE
+from pfas_trace.repository.predictions import PREDICTION_COLUMNS, PredictionRepository
+from pfas_trace.storage.factory import get_storage
+
+
+@pytest.fixture(scope="module")
+def trained():
+    return train_champion("facility_tokens")
+
+
+@pytest.fixture
+def env(trained, tmp_path, monkeypatch):
+    from pfas_trace.config import settings
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    storage = get_storage("parquet")
+    storage.write_table(FEATURE_TABLE, fake_features())
+    storage.write_table(FACILITY_TOKENS_TABLE, fake_tokens())
+    return storage, PredictionRepository(storage), trained
+
+
+def test_score_all(trained):
+    champion = Champion.load(trained[0], "champion")
+    out = predict.score_all(fake_features(), fake_tokens(), champion, "v1")
+    assert len(out) == 3 * 2 * 5
+    assert set(PREDICTION_COLUMNS) <= set(out.columns)
+    assert out["year"].dtype == "int64" and not out.duplicated(["location_id", "matrix", "year"]).any()
+    assert (out["features_version"] == "v1").all() and (out["model_version"] == "1").all()
+
+
+def test_watch_skips_when_versions_match_and_failure_keeps_table(env):
+    storage, repo, (name, _) = env
+    assert predict.watch_round(storage, repo, name, "champion") is True
+    before = repo.predictions()
+    assert predict.watch_round(storage, repo, name, "champion") is False
+
+    storage.write_table(FEATURE_TABLE, fake_features())  # new version
+    def boom(*a):
+        raise RuntimeError("x")
+    assert predict.watch_round(storage, repo, name, "champion", load=boom) is False
+    pd.testing.assert_frame_equal(repo.predictions(), before)
+
+
+@pytest.mark.parametrize("family", ["sklearn", "facility_tokens"])
+def test_serving_check(family, env):
+    storage, _, _ = env
+    name, run_id = train_champion(family)
+    champion = Champion.load(name, "champion")
+    assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE

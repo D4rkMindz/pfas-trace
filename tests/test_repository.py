@@ -26,6 +26,12 @@ class MemoryStorage(TableStorage):
     def __init__(self, tables: Mapping[str, pd.DataFrame]):
         self._tables = dict(tables)
 
+    def version(self, table: str) -> str:
+        return "1"
+
+    def write_table(self, table: str, df: pd.DataFrame) -> None:
+        self._tables[table] = df
+
     def columns(self, table: str) -> list[str]:
         if table not in self._tables:
             raise TableNotFound(table)

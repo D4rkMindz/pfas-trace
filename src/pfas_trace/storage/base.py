@@ -52,6 +52,18 @@ class TableStorage(ABC):
             MissingColumns: `table` lacks one of `columns`.
         """
 
+    @abstractmethod
+    def version(self, table: str) -> str:
+        """Return a string that changes whenever `table` is rewritten.
+
+        Raises:
+            TableNotFound: `table` does not exist.
+        """
+
+    @abstractmethod
+    def write_table(self, table: str, df: pd.DataFrame) -> None:
+        """Replace `table` with `df`; readers never see a partial table."""
+
     def _check_columns(self, table: str, columns: Sequence[str] | None) -> None:
         if columns is None:
             return

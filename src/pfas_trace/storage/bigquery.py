@@ -58,6 +58,13 @@ class BigQueryStorage(TableStorage):
     def columns(self, table: str) -> list[str]:
         return [field.name for field in self._get_table(table).schema]
 
+    def version(self, table: str) -> str:
+        return str(int(self._get_table(table).modified.timestamp() * 1000))
+
+    def write_table(self, table: str, df: pd.DataFrame) -> None:
+        config = bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE")
+        self.client.load_table_from_dataframe(df, self.table_id(table), job_config=config).result()
+
     def read_table(
         self,
         table: str,

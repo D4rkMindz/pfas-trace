@@ -38,3 +38,15 @@ class ParquetStorage(TableStorage):
         with self._path(table).open("rb") as file:
             df = pd.read_parquet(file, columns=list(columns) if columns else None)
         return df if max_rows is None else df.head(max_rows)
+
+    def version(self, table: str) -> str:
+        return str(self._path(table).stat().st_mtime_ns)
+
+    def write_table(self, table: str, df: pd.DataFrame) -> None:
+        path = self._files[table]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Write to a temporary name first so an interrupted write never replaces the table.
+        partial = path.with_suffix(".partial")
+        with partial.open("wb") as file:
+            df.to_parquet(file, index=False)
+        partial.rename(path)

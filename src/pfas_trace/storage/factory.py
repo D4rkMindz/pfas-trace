@@ -7,12 +7,20 @@ from pfas_trace.storage.base import TableStorage
 StorageBackend = Literal["parquet", "bigquery"]
 
 # Table name -> local file. Must match the table names the repositories ask for.
-PARQUET_FILES = {"pfas_features": DATASET_FEATURES, "pfas_facility_tokens": DATASET_FACILITY_TOKENS}
+PARQUET_FILES = {
+    "pfas_features": DATASET_FEATURES,
+    "pfas_facility_tokens": DATASET_FACILITY_TOKENS,
+    "pfas_facilities": DATA_DIR / "facilities.parquet",
+    "pfas_predictions": DATA_DIR / "predictions.parquet",
+}
 BIGQUERY_CACHE_DIR = DATA_DIR / "bigquery"
 
 
-def get_storage(backend: StorageBackend | None = None) -> TableStorage:
-    """Return the storage for `backend`, or for `settings.FEATURE_STORAGE` when None."""
+def get_storage(backend: StorageBackend | None = None, dataset: str | None = None) -> TableStorage:
+    """Return the storage for `backend`, or for `settings.FEATURE_STORAGE` when None.
+
+    `dataset` overrides the BigQuery dataset (default `settings.BIGQUERY_DATASET`); parquet ignores it.
+    """
     backend = backend or settings.FEATURE_STORAGE
 
     if backend == "parquet":
@@ -26,7 +34,7 @@ def get_storage(backend: StorageBackend | None = None) -> TableStorage:
 
         return BigQueryStorage(
             project=settings.GCLOUD_PROJECT,
-            dataset=settings.BIGQUERY_DATASET,
+            dataset=dataset or settings.BIGQUERY_DATASET,
             cache_dir=BIGQUERY_CACHE_DIR if settings.BIGQUERY_CACHE else None,
         )
 

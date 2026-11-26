@@ -4,10 +4,12 @@
   import { levelOf } from './lib/levels';
   import { animate } from './lib/spring';
   import { CHAPTERS, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
-  import { LEVEL_RGB, bandLayers, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
+  import { LEVEL_RGB, bandLayers, pendingRing, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
   import Controls from './ui/Controls.svelte';
+  import Inspector from './ui/Inspector.svelte';
   import Legend from './ui/Legend.svelte';
+  import WhatIf from './ui/WhatIf.svelte';
   import SkipLink from './ui/SkipLink.svelte';
   import StoryCaption from './ui/StoryCaption.svelte';
   import StoryChapters from './ui/StoryChapters.svelte';
@@ -24,6 +26,8 @@
   let buffers = $state<LocationBuffers>();
   let facilities = $state<Columns>();
   let result = $state<{ locs: Columns; r: FilterResult; m: Meta }>();
+  let card = $state<{ kind: 'place'; id: number; origin: { x: number; y: number } } | { kind: 'point'; lon: number; lat: number } | null>(null);
+  let inspector: Inspector | undefined = $state();
   let map: maplibregl.Map | undefined;
   let worker: Worker | undefined;
   let chapters: StoryChapters | undefined = $state();
@@ -53,6 +57,7 @@
   });
 
   const layers = $derived([
+    card?.kind === 'point' && pendingRing(card),
     ms.layers.departements && departements && departementLayer(departements, levels),
     ms.layers.dots && buffers && locationLayer(buffers),
     ms.layers.bands && sources.length > 0 && bandLayers(sources),
@@ -133,6 +138,28 @@
   const freeGroup = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.unit_group ?? 'water');
   const flyTo = (c: [string, number, number, string]) => (reduce() ? map?.jumpTo({ center: [c[1], c[2]], zoom: 11 }) : map?.flyTo({ center: [c[1], c[2]], zoom: 11 }));
 
+  // Dots are not picked through deck: the nearest visible dot within 8 px wins, else the click is a what-if point.
+  function onclick(e: maplibregl.MapMouseEvent) {
+    if (!free) return;
+    const b = buffers;
+    let id = -1, best = 64;
+    if (b) for (let i = 0; i < b.n; i++) {
+      if (!b.show[i]) continue;
+      const p = map!.project([b.positions[2 * i]!, b.positions[2 * i + 1]!]);
+      const d = (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
+      if (d < best) { best = d; id = i; }
+    }
+    card = id >= 0 ? { kind: 'place', id, origin: { x: e.point.x, y: e.point.y } } : { kind: 'point', lon: e.lngLat.lng, lat: e.lngLat.lat };
+  }
+  const close = () => { card = null; };
+  $effect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && card) { if (inspector) inspector.fold(); else close(); } };
+    addEventListener('keydown', h);
+    return () => removeEventListener('keydown', h);
+  });
+  $effect(() => { if (!free) card = null; });
+  const matrixName = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.name ?? '');
+
   function skip() {
     free = true;
     queueMicrotask(() => (document.querySelector('.maplibregl-canvas') as HTMLElement | null)?.focus());
@@ -167,7 +194,7 @@
   });
 </script>
 
-<MapView {layers} onready={(m) => (map = m)} />
+<MapView {layers} onready={(m) => { map = m; m.on('click', onclick); }} />
 <SkipLink onskip={skip} />
 <Legend cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
 {#if free && meta}
@@ -176,6 +203,11 @@
 {#if story && !free}
   <StoryChapters bind:this={chapters} {story} bind:active {left} />
   <StoryCaption chapter={CHAPTERS[active]!} {story} />
+{/if}
+{#if free && card?.kind === 'place'}
+  {#key card.id}<Inspector bind:this={inspector} id={card.id} origin={card.origin} onclose={close} />{/key}
+{:else if free && card?.kind === 'point' && matrixName}
+  <WhatIf lon={card.lon} lat={card.lat} matrix={matrixName} year={last} onclose={close} />
 {/if}
 <span class="sr" role="status">{unavailable ? status : ''}</span>
 <YearRuler {first} {last} bind:from bind:to />

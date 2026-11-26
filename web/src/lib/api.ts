@@ -12,19 +12,43 @@ export interface Meta {
 }
 export type Story = Record<string, unknown>;
 export interface Facility {
-  id: number; name: string; city: string; category: string; type: string; source_group: string; distance_km: number;
+  facility_id: number; name: string; city: string; category: string; type: string; source_group: string; distance_km: number;
 }
 export interface Place {
-  name: string; city: string; departement: string;
+  location_id: number; name: string; city: string; departement: { code: string; name: string };
   samples: { date: string; matrix: string; value: number; unit: string; level: number; predicted: number | null }[];
   nearest: Facility[];
-  [k: string]: unknown;
 }
 export interface Prediction {
-  level: number; value: number; low: number; high: number; unit: string; p_nonzero: number;
-  nearest: Facility[]; attention?: unknown; model_version: string;
+  level: number; value: number; low: number; high: number; unit: string; p_nonzero: number | null;
+  nearest: Facility[]; attention: { facility_id: number; share: number }[] | null; model_version: string;
 }
 export type Columns = Record<string, ArrayLike<unknown>>;
+
+/** `code` is the 422 body's error ("outside", "matrix", "year") when the server sent one. */
+export class ApiError extends Error {
+  constructor(url: string, readonly status: number, readonly code?: string) { super(`${url}: ${status}`); }
+}
+
+/** What the what-if card shows for a failed request; anything but a 422 is a network or server failure. */
+export function predictFailure(e: unknown): { kind: 'outside' | 'bad' | 'failed'; message: string } {
+  const code = e instanceof ApiError && e.status === 422 ? e.code : undefined;
+  if (code === 'outside') return { kind: 'outside', message: 'Pick a point inside mainland France.' };
+  if (code === 'matrix' || code === 'year') return { kind: 'bad', message: `The ${code} you selected is not available.` };
+  return { kind: 'failed', message: `The prediction could not be loaded${e instanceof ApiError ? ` (HTTP ${e.status})` : ' (network error)'}.` };
+}
+
+/** Rows for the card: level, value, 80% interval, detection probability (null hides the row). */
+export function predictView(p: Prediction) {
+  const names = new Map(p.nearest.map((f) => [f.facility_id, f.name]));
+  return {
+    level: p.level, value: p.value, low: p.low, high: p.high, unit: p.unit as 'ng/l' | 'ng/kg',
+    detection: p.p_nonzero == null ? null : p.p_nonzero,
+    nearest: p.nearest.slice(0, 5),
+    attention: (p.attention ?? []).slice().sort((a, b) => b.share - a.share).slice(0, 5)
+      .map((a) => ({ name: names.get(a.facility_id) ?? `Facility ${a.facility_id}`, share: a.share })),
+  };
+}
 
 // ETag cache keyed by URL: a 304 returns the previous result.
 const cache = new Map<string, { etag: string; data: unknown }>();
@@ -33,7 +57,7 @@ async function get<T>(url: string, signal: AbortSignal | undefined, parse: (r: R
   const prev = cache.get(url);
   const res = await fetch(url, { signal, headers: prev ? { 'If-None-Match': prev.etag } : {} });
   if (res.status === 304 && prev) return prev.data as T;
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  if (!res.ok) throw new ApiError(url, res.status, await res.json().then((b) => b?.error, () => undefined));
   const data = await parse(res);
   const etag = res.headers.get('ETag');
   if (etag) cache.set(url, { etag, data });

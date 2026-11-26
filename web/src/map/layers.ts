@@ -47,15 +47,26 @@ export function locationLayer(b: LocationBuffers, visible = true) {
 // Class 0 producer, 1 known user, 2 presumptive: ring radius and fill tell the class apart without colour.
 const FAC_STYLE = [{ r: 5, fill: SLATE, ring: false }, { r: 4, fill: [255, 255, 255] as [number, number, number], ring: true }, { r: 3, fill: SLATE, ring: false }];
 export function facilityLayer(f: { lon: Float32Array; lat: Float32Array; class: Uint8Array }, show: [boolean, boolean, boolean] = [true, true, true]) {
+  // Hide-only toggles run on the GPU as a category filter, so hidden pictograms are not pickable either.
   return new ScatterplotLayer({
     id: 'facilities', pickable: true, data: { length: f.class.length } as never,
     getPosition: (_: unknown, { index }: { index: number }) => [f.lon[index]!, f.lat[index]!],
     getRadius: (_: unknown, { index }: { index: number }) => FAC_STYLE[f.class[index]!]!.r,
-    getFillColor: (_: unknown, { index }: { index: number }) => [...FAC_STYLE[f.class[index]!]!.fill, show[f.class[index]!] ? 255 : 0],
-    getLineColor: (_: unknown, { index }: { index: number }) => [...SLATE, show[f.class[index]!] ? 255 : 0],
+    getFillColor: (_: unknown, { index }: { index: number }) => [...FAC_STYLE[f.class[index]!]!.fill, 255],
+    getLineColor: SLATE,
     radiusUnits: 'pixels', stroked: true, lineWidthUnits: 'pixels', getLineWidth: 1.5,
-    updateTriggers: { getFillColor: show, getLineColor: show },
+    getFilterCategory: (_: unknown, { index }: { index: number }) => f.class[index]!,
+    filterCategories: [0, 1, 2].filter((c) => show[c]),
+    extensions: [new DataFilterExtension({ filterSize: 0, categorySize: 1 })],
   } as never);
+}
+
+/** Diverging error scale: measured above prediction (positive) vs below it (negative). Equal lightness at the ends. */
+export const DIVERGE = { neg: [38, 98, 160], mid: [236, 236, 232], pos: [148, 58, 118] } as const;
+export function divergingRgb(err: number, span: number): [number, number, number] {
+  const t = Math.max(-1, Math.min(1, err / span));
+  const end = t < 0 ? DIVERGE.neg : DIVERGE.pos, k = Math.abs(t);
+  return [0, 1, 2].map((i) => Math.round(DIVERGE.mid[i]! + (end[i]! - DIVERGE.mid[i]!) * k)) as [number, number, number];
 }
 
 /** 5/25/50 km rings around the given points (ScatterplotLayer radius in metres). */

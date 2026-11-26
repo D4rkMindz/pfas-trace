@@ -4,8 +4,9 @@
   import { levelOf } from './lib/levels';
   import { animate } from './lib/spring';
   import { CHAPTERS, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
-  import { LEVEL_RGB, bandLayers, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
+  import { LEVEL_RGB, bandLayers, divergingRgb, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
+  import Controls from './ui/Controls.svelte';
   import Legend from './ui/Legend.svelte';
   import SkipLink from './ui/SkipLink.svelte';
   import StoryCaption from './ui/StoryCaption.svelte';
@@ -29,6 +30,9 @@
   let active = $state(Math.max(0, chapterIndex(location.hash)));
   let free = $state(location.hash === '#map');
   let cycle = $state<string | undefined>();
+  let freeCodes = $state<number[]>([]);
+  let freeMode = $state<'measured' | 'predicted' | 'error'>('measured');
+  let facShow = $state<[boolean, boolean, boolean]>([true, true, true]);
   const left = location.hash === '#map' || chapterIndex(location.hash) >= 0 ? null : loadLeft();
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -36,7 +40,9 @@
   const first = $derived(story?.places.first_year ?? 2010);
   const last = $derived(story?.places.last_year ?? 2026);
   const levels = $derived(Object.fromEntries((story?.departements ?? []).map((d) => [d.code, d.level])));
+  const mode = $derived(free ? freeMode : ms.mode);
   const codes = $derived.by(() => {
+    if (free) return freeCodes;
     const keys = cycle ? [cycle] : ms.matrices;
     return (keys.length ? story?.matrices.filter((m) => keys.includes(m.key)) : story?.matrices)?.map((m) => m.code) ?? meta?.matrices.map((m) => m.code) ?? [];
   });
@@ -50,7 +56,7 @@
     ms.layers.departements && departements && departementLayer(departements, levels),
     ms.layers.dots && buffers && locationLayer(buffers),
     ms.layers.bands && sources.length > 0 && bandLayers(sources),
-    ms.layers.facilities && facilities && facilityLayer(facilities as never),
+    ms.layers.facilities && facilities && facilityLayer(facilities as never, free ? facShow : [true, true, true]),
   ].flat().filter(Boolean));
 
   // Dots are rebuilt from the worker result so a chapter can dim or sharpen them without a refilter.
@@ -62,20 +68,22 @@
     const positions = new Float32Array(2 * n), colors = new Uint8Array(4 * n), show = new Float32Array(n);
     const group = new Map<number, 'water' | 'solid'>(m.matrices.map((x) => [x.code, x.unit_group]));
     const miss = Math.log(story?.model.typical_factor ?? 1);
+    const unit = (code: number) => group.get(code) ?? 'water';
     for (let i = 0; i < n; i++) {
       positions[2 * i] = lon[i]!; positions[2 * i + 1] = lat[i]!;
       show[i] = r.has[i]!;
       if (!r.has[i]) continue;
-      const lvl = levelOf(r.value[i]!, group.get(r.matrix[i]!) ?? 'water', m.thresholds);
+      if (free && mode === 'error') { colors.set([...divergingRgb(r.colour[i]!, 2 * miss || 1), 255], 4 * i); continue; }
+      const lvl = levelOf(mode === 'predicted' && free ? r.colour[i]! : r.value[i]!, unit(r.matrix[i]!), m.thresholds);
       const c = LEVEL_RGB[lvl];
-      const a = ms.mode === 'error' ? (Math.abs(r.colour[i]!) > miss ? 255 : 60) : ms.dimGreen && lvl === 1 ? 70 : 255;
+      const a = ms.mode === 'error' && !free ? (Math.abs(r.colour[i]!) > miss ? 255 : 60) : ms.dimGreen && lvl === 1 && !free ? 70 : 255;
       colors.set([c[0], c[1], c[2], a], 4 * i);
     }
     buffers = { positions, colors, show, n };
   });
 
   $effect(() => {
-    worker?.postMessage({ filter: { matrices: codes, yearFrom: from, yearTo: to, colourMode: ms.mode === 'error' ? 'error' : 'measured' } });
+    worker?.postMessage({ filter: { matrices: codes, yearFrom: from, yearTo: to, colourMode: mode === 'error' ? 'error' : free ? mode : 'measured' } });
   });
 
   // Camera: one focal move per chapter, a cut under prefers-reduced-motion.
@@ -120,6 +128,11 @@
     if (story && !free && chapterIndex(location.hash) > 0) queueMicrotask(() => chapters?.go(active));
   });
 
+  // Free map opens on the water group; the first meta arrival sets it once.
+  $effect(() => { if (meta && !freeCodes.length) freeCodes = meta.matrices.filter((m) => m.unit_group === 'water').map((m) => m.code); });
+  const freeGroup = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.unit_group ?? 'water');
+  const flyTo = (c: [string, number, number, string]) => (reduce() ? map?.jumpTo({ center: [c[1], c[2]], zoom: 11 }) : map?.flyTo({ center: [c[1], c[2]], zoom: 11 }));
+
   function skip() {
     free = true;
     queueMicrotask(() => (document.querySelector('.maplibregl-canvas') as HTMLElement | null)?.focus());
@@ -156,7 +169,10 @@
 
 <MapView {layers} onready={(m) => (map = m)} />
 <SkipLink onskip={skip} />
-<Legend cutoffs={meta?.thresholds.water ?? [100, 500]} />
+<Legend cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
+{#if free && meta}
+  <Controls matrices={meta.matrices} bind:codes={freeCodes} bind:mode={freeMode} bind:facilities={facShow} onfly={flyTo} />
+{/if}
 {#if story && !free}
   <StoryChapters bind:this={chapters} {story} bind:active {left} />
   <StoryCaption chapter={CHAPTERS[active]!} {story} />

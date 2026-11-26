@@ -1,0 +1,68 @@
+<script lang="ts">
+  import type { Meta } from '../lib/api';
+  import { DIVERGE } from '../map/layers';
+  import type { Commune } from '../lib/search';
+  import Search from './Search.svelte';
+
+  type Mode = 'measured' | 'predicted' | 'error';
+  let { matrices, codes = $bindable(), mode = $bindable(), facilities = $bindable(), onfly }: {
+    matrices: Meta['matrices']; codes: number[]; mode: Mode; facilities: [boolean, boolean, boolean]; onfly: (c: Commune) => void;
+  } = $props();
+
+  const groups = $derived((['water', 'solid'] as const).map((g) => ({ g, items: matrices.filter((m) => m.unit_group === g) })).filter((x) => x.items.length));
+  const groupOf = (code: number) => matrices.find((m) => m.code === code)?.unit_group;
+  // Units differ between groups, so a selection never mixes them: picking across groups replaces it.
+  function toggle(code: number) {
+    const same = codes.filter((c) => groupOf(c) === groupOf(code));
+    codes = same.includes(code) ? (same.length > 1 ? same.filter((c) => c !== code) : same) : [...same, code];
+  }
+  const classes = ['Producers', 'Known users', 'Likely users'];
+  const modes: [Mode, string][] = [['measured', 'Measured'], ['predicted', 'Predicted'], ['error', 'Model error']];
+  const rgb = (c: readonly number[]) => `rgb(${c.join(',')})`;
+</script>
+
+<section class="controls" aria-label="Map controls">
+  <Search onpick={onfly} />
+  {#each groups as { g, items } (g)}
+    <fieldset>
+      <legend>{g === 'water' ? 'Water, ng/l' : 'Soil, sediment and fish, ng/kg'}</legend>
+      {#each items as m (m.code)}
+        <label class="chip"><input type="checkbox" checked={codes.includes(m.code)} onchange={() => toggle(m.code)} /><span>{m.name}</span></label>
+      {/each}
+    </fieldset>
+  {/each}
+  <fieldset>
+    <legend>Facilities</legend>
+    {#each classes as c, i (c)}
+      <label class="chip"><input type="checkbox" checked={facilities[i]} onchange={() => (facilities = facilities.map((v, j) => (j === i ? !v : v)) as [boolean, boolean, boolean])} /><span>{c}</span></label>
+    {/each}
+  </fieldset>
+  <fieldset>
+    <legend>Colour</legend>
+    {#each modes as [v, t] (v)}
+      <label class="chip"><input type="radio" name="mode" value={v} checked={mode === v} onchange={() => (mode = v)} /><span>{t}</span></label>
+    {/each}
+    {#if mode === 'error'}
+      <div class="div" style="--neg:{rgb(DIVERGE.neg)};--mid:{rgb(DIVERGE.mid)};--pos:{rgb(DIVERGE.pos)}">
+        <i aria-hidden="true"></i>
+        <span>Measured below prediction</span><span>Measured above prediction</span>
+      </div>
+    {/if}
+  </fieldset>
+</section>
+
+<style>
+  .controls { position: fixed; top: 3.5rem; left: var(--s-4); z-index: 5; inline-size: 16rem; max-block-size: calc(100dvh - 3.25rem - 4.5rem); overflow-y: auto; display: grid; gap: var(--s-3); padding: var(--s-3); background: var(--land); box-shadow: var(--shadow-pop); border-radius: var(--radius); font-size: var(--t-sm); }
+  fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--s-1); }
+  legend { padding: 0; margin-block-end: var(--s-1); font: 600 var(--t-xs)/1.2 var(--font-ui); color: var(--ink-dim); }
+  .chip { position: relative; }
+  .chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .chip span { display: block; padding: var(--s-1) var(--s-2); min-block-size: 1.75rem; line-height: 1.25rem; border: 1px solid var(--ink-dim); border-radius: var(--radius); background: transparent; transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
+  .chip input:checked + span { background: var(--slate); color: var(--on-slate); border-color: var(--slate); }
+  .chip input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .chip input:not(:checked):hover + span { background: var(--sea); }
+  .div { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--s-2); margin-block-start: var(--s-2); font-size: var(--t-xs); color: var(--ink-dim); }
+  .div i { grid-column: 1 / -1; block-size: 0.5rem; background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos)); }
+  .div span:last-child { text-align: right; }
+  @media (max-width: 45rem) { .controls { inset: auto var(--s-2) 4.25rem var(--s-2); inline-size: auto; max-block-size: 40dvh; } .chip span { min-block-size: 2.75rem; line-height: 2.25rem; } }
+</style>

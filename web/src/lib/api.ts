@@ -3,10 +3,10 @@ import { DataType, tableFromIPC, type Table } from 'apache-arrow';
 export interface Health { status: 'ok' | 'starting'; versions: Record<string, unknown> }
 // Shapes below follow §8.2/§8.3; only fields the UI reads are typed strictly.
 export interface Meta {
-  matrices: unknown;
-  source_groups: unknown;
-  departements: unknown;
-  thresholds: unknown;
+  matrices: { code: number; name: string; unit: string; unit_group: 'water' | 'solid' }[];
+  source_groups: { code: number; name: string; label: string }[];
+  departements: { index: number; code: string; name: string; level?: 1 | 2 | 3 | 4 }[];
+  thresholds: { water: [number, number]; solid: [number, number] };
   champion: { version: string; run_name: string; family: string; test_rmse: number; test_r2: number };
   [k: string]: unknown;
 }

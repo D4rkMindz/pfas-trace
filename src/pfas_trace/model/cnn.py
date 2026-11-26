@@ -40,6 +40,60 @@ class RegressionCNN(nn.Module):
         return self.outputs(x)["prediction"]
 
 
+class HurdleRegressor(RegressionCNN):
+    """Base of the hurdle models (`OptimizedCNN`, the transformers in `pfas_trace.model.transformer`).
+
+    Two heads on a shared hidden vector, because 72% of the targets are exactly 0: `logit` for
+    P(pfas_sum > 0) and `level` for log1p(pfas_sum) given it is > 0. The prediction is the
+    expectation P * level. The head biases start at the training statistics (`nonzero_rate`,
+    `nonzero_level`) so the first epoch does not spend its updates on learning the target mean.
+    """
+
+    level_loss_weight: float = 1.0
+
+    def _build_hurdle_heads(self, in_units: int, nonzero_rate: float, nonzero_level: float) -> None:
+        self.nonzero_head = nn.Linear(in_units, 1)
+        self.level_head = nn.Linear(in_units, 1)
+
+        # Data-driven start: logit = log-odds of a non-zero measurement, level = mean non-zero level.
+        rate = min(max(nonzero_rate, 1e-4), 1 - 1e-4)
+        nn.init.constant_(self.nonzero_head.bias, math.log(rate / (1 - rate)))
+        nn.init.constant_(self.level_head.bias, nonzero_level)
+
+    def _hurdle_outputs(self, hidden: torch.Tensor) -> dict[str, torch.Tensor]:
+        logit = self.nonzero_head(hidden).squeeze(-1)
+        level = self.level_head(hidden).squeeze(-1)
+        p_nonzero = torch.sigmoid(logit)
+        return {
+            "prediction": p_nonzero * level.clamp_min(0.0),
+            "logit": logit,
+            "level": level,
+            "p_nonzero": p_nonzero,
+        }
+
+    def loss_terms(
+        self,
+        outputs: dict[str, torch.Tensor],
+        target: torch.Tensor,
+        weight: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        is_nonzero = (target > 0).float()
+        bce = _weighted_mean(
+            F.binary_cross_entropy_with_logits(outputs["logit"], is_nonzero, reduction="none"),
+            weight,
+        )
+        # The level head only learns from the measurements above zero.
+        level_weight = is_nonzero if weight is None else is_nonzero * weight
+        level_mse = _weighted_mean((outputs["level"] - target) ** 2, level_weight)
+
+        return {
+            "loss": bce + self.level_loss_weight * level_mse,
+            "bce": bce,
+            "level_mse": level_mse,
+            "mse": _weighted_mean((outputs["prediction"] - target) ** 2, weight),
+        }
+
+
 class Simple1DCNN(RegressionCNN):
     """Iteration 1: 1D CNN regressor over the tabular distance/count feature vector.
 
@@ -92,16 +146,18 @@ class Simple1DCNN(RegressionCNN):
         return {"prediction": self.head(x).squeeze(-1)}
 
 
-class OptimizedCNN(RegressionCNN):
+class OptimizedCNN(HurdleRegressor):
     """Iteration 2: CNN shaped by the review of the tabular features.
 
-    Input `x` has `n_sources * n_source_features + 1` columns:
+    Input `x` has `n_sources * n_source_features + 1 + n_context` columns:
 
     - the source grid, source-major: for every source group its `distance_min`,
       `count_0_5km`, `count_5_25km`, `count_25_50km` (see
       `pfas_trace.model.preprocessing.source_grid_columns`), already scaled
-    - the last column: the sample matrix as integer index (stored as float, see
-      `MatrixEncoder`), because PFAS levels differ by orders of magnitude between matrices
+    - the sample matrix as integer index (stored as float, see `MatrixEncoder`), because
+      PFAS levels differ by orders of magnitude between matrices
+    - `n_context` standardised context columns (`year`), joined to the trunk input;
+      0 (default) is the original iteration 2 model
 
     Architecture:
 
@@ -111,13 +167,9 @@ class OptimizedCNN(RegressionCNN):
        it learns once how distance and counts translate into risk. A larger kernel would
        mix neighbouring sources, which are neighbours only alphabetically.
     3. The encoded sources are flattened (keeps which source contributes what) and
-       max-pooled (strongest single source), then joined with the matrix embedding.
-    4. A dense trunk feeds two hurdle heads, because 72% of the targets are exactly 0:
-       `logit` for P(pfas_sum > 0) and `level` for log1p(pfas_sum) given it is > 0.
-       The prediction is the expectation P * level.
-
-    The head biases start at the training statistics (`nonzero_rate`, `nonzero_level`)
-    so the first epoch does not spend its updates on learning the target mean.
+       max-pooled (strongest single source), then joined with the matrix embedding and
+       the context columns.
+    4. A dense trunk feeds the two hurdle heads of `HurdleRegressor`.
     """
 
     def __init__(
@@ -133,10 +185,12 @@ class OptimizedCNN(RegressionCNN):
         nonzero_rate: float = 0.28,
         nonzero_level: float = 2.9,
         level_loss_weight: float = 1.0,
+        n_context: int = 0,
     ):
         super().__init__()
         self.n_sources = n_sources
         self.n_source_features = n_source_features
+        self.n_context = n_context
         self.level_loss_weight = level_loss_weight
 
         self.source_embedding = nn.Embedding(n_sources, source_embedding_dim)
@@ -155,7 +209,7 @@ class OptimizedCNN(RegressionCNN):
         self.source_encoder = nn.Sequential(*encoder)
 
         trunk: list[nn.Module] = []
-        in_units = in_channels * n_sources + in_channels + matrix_embedding_dim
+        in_units = in_channels * n_sources + in_channels + matrix_embedding_dim + n_context
         for units in hidden_units:
             trunk += [
                 nn.Linear(in_units, units),
@@ -165,19 +219,13 @@ class OptimizedCNN(RegressionCNN):
             ]
             in_units = units
         self.trunk = nn.Sequential(*trunk)
-
-        self.nonzero_head = nn.Linear(in_units, 1)
-        self.level_head = nn.Linear(in_units, 1)
-
-        # Data-driven start: logit = log-odds of a non-zero measurement, level = mean non-zero level.
-        rate = min(max(nonzero_rate, 1e-4), 1 - 1e-4)
-        nn.init.constant_(self.nonzero_head.bias, math.log(rate / (1 - rate)))
-        nn.init.constant_(self.level_head.bias, nonzero_level)
+        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level)
 
     def outputs(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         n_grid = self.n_sources * self.n_source_features
         grid = x[:, :n_grid].reshape(-1, self.n_sources, self.n_source_features)
         matrix = x[:, n_grid].long()
+        context = x[:, n_grid + 1:n_grid + 1 + self.n_context]
 
         source = self.source_embedding(self.source_ids).unsqueeze(0).expand(grid.shape[0], -1, -1)
         # (batch, channels, sources): features + source identity per source position
@@ -187,36 +235,6 @@ class OptimizedCNN(RegressionCNN):
             encoded.flatten(1),
             encoded.amax(dim=-1),
             self.matrix_embedding(matrix),
+            context,
         ], dim=1))
-
-        logit = self.nonzero_head(hidden).squeeze(-1)
-        level = self.level_head(hidden).squeeze(-1)
-        p_nonzero = torch.sigmoid(logit)
-        return {
-            "prediction": p_nonzero * level.clamp_min(0.0),
-            "logit": logit,
-            "level": level,
-            "p_nonzero": p_nonzero,
-        }
-
-    def loss_terms(
-        self,
-        outputs: dict[str, torch.Tensor],
-        target: torch.Tensor,
-        weight: torch.Tensor | None = None,
-    ) -> dict[str, torch.Tensor]:
-        is_nonzero = (target > 0).float()
-        bce = _weighted_mean(
-            F.binary_cross_entropy_with_logits(outputs["logit"], is_nonzero, reduction="none"),
-            weight,
-        )
-        # The level head only learns from the measurements above zero.
-        level_weight = is_nonzero if weight is None else is_nonzero * weight
-        level_mse = _weighted_mean((outputs["level"] - target) ** 2, level_weight)
-
-        return {
-            "loss": bce + self.level_loss_weight * level_mse,
-            "bce": bce,
-            "level_mse": level_mse,
-            "mse": _weighted_mean((outputs["prediction"] - target) ** 2, weight),
-        }
+        return self._hurdle_outputs(hidden)

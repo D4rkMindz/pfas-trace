@@ -1,4 +1,4 @@
-"""Shared training loop for the CNN models, with complete MLflow logging.
+"""Shared training loop for the CNN and transformer models, with complete MLflow logging.
 
 One call of `fit_and_log` is one MLflow run:
 
@@ -291,7 +291,8 @@ def fit_and_log(
         pass
 
     with mlflow.start_run(run_name=run_name, description=description, log_system_metrics=True) as run:
-        mlflow.set_tags({**(tags or {}), "model_family": "cnn"})
+        # `tags` may override the family, e.g. {"model_family": "transformer"}.
+        mlflow.set_tags({"model_family": "cnn", **(tags or {})})
         if commit := _git_commit():
             mlflow.set_tag("git_commit", commit)
         mlflow.log_params(all_params)
@@ -436,11 +437,14 @@ def _log_preprocessors(preprocessors: Mapping[str, Any], input_columns: list[str
             mlflow.log_artifact(str(path), artifact_path="preprocessing")
 
             scaler = getattr(obj, "named_steps", {}).get("scale")
-            # The scaler covers the leading input columns (OptimizedCNN appends the matrix index).
-            if scaler is not None and input_columns is not None and len(input_columns) >= len(scaler.mean_):
+            # A scaler fit on a DataFrame knows its columns (e.g. the context columns). Otherwise it covers
+            # the leading input columns (the source grid; OptimizedCNN appends the matrix index).
+            fitted_names = getattr(scaler, "feature_names_in_", None)
+            names = list(fitted_names) if fitted_names is not None else input_columns
+            if scaler is not None and names is not None and len(names) >= len(scaler.mean_):
                 mlflow.log_dict({
                     column: {"mean": float(mean), "scale": float(scale)}
-                    for column, mean, scale in zip(input_columns, scaler.mean_, scaler.scale_)
+                    for column, mean, scale in zip(names, scaler.mean_, scaler.scale_)
                 }, f"preprocessing/{name}_scaler.json")
             if hasattr(obj, "categories_"):
                 mlflow.log_dict({"categories": list(obj.categories_)}, f"preprocessing/{name}.json")

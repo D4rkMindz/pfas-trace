@@ -558,4 +558,6 @@ def _log_model(model: RegressionCNN, example: np.ndarray) -> None:
         input_example=example,
         # Bundle the package so the model loads without pfas_trace installed.
         code_paths=[str(PACKAGE_DIR)],
+        # pickle keeps the full module (outputs(), p_nonzero, cls_attention); pt2 keeps forward() only.
+        serialization_format="pickle",
     )

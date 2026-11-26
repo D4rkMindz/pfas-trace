@@ -1,0 +1,50 @@
+# Stack: api + predictor (one image) and web (nginx).
+# web runs as `web-local` (publishes 127.0.0.1:8080) by default, or as `web-edge` (container pfas-web on
+# the external network `edge`, srv67) -- `make app-up` picks the profile: edge when OP_SERVICE_ACCOUNT_TOKEN is set.
+# DENG source: additional build context until pfas-import is a pinned git source (see docker/api/Dockerfile).
+x-api: &api
+  image: pfas-trace-api
+  build:
+    context: .
+    dockerfile: docker/api/Dockerfile
+    additional_contexts:
+      deng: ${DENG_SRC:-../../ai/26H.DENG-pfas-ui}
+  environment: &env
+    MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    FEATURE_STORAGE: ${FEATURE_STORAGE:-bigquery}
+    PREDICTION_DATASET: ${PREDICTION_DATASET:-pfas_trace}
+  volumes:
+    - ${APPDATA:-./appdata}:/appdata:ro
+  restart: unless-stopped
+
+x-web: &web
+  build:
+    context: .
+    dockerfile: docker/web/Dockerfile
+  volumes:
+    - ${APPDATA:-./appdata}/tiles:/srv/tiles:ro
+  depends_on: [api]
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *api
+    # app-up writes GOOGLE_APPLICATION_CREDENTIALS into these only when the key file exists (else ADC).
+    env_file: [{path: "${APPDATA:-./appdata}/api.env", required: false}]
+  predictor:
+    <<: *api
+    command: ["pfas-trace", "predict", "--watch"]
+    env_file: [{path: "${APPDATA:-./appdata}/predictor.env", required: false}]
+  web-local:
+    <<: *web
+    profiles: [local]
+    ports: ["127.0.0.1:8080:80"]
+  web-edge:
+    <<: *web
+    profiles: [edge]
+    container_name: pfas-web
+    networks: [default, edge]
+
+networks:
+  edge:
+    external: true

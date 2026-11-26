@@ -1,13 +1,13 @@
 """Builds the storage backend selected by `FEATURE_STORAGE` in `.env`."""
 from typing import Literal
 
-from pfas_trace.config import DATA_DIR, DATASET_FEATURES, settings
+from pfas_trace.config import DATA_DIR, DATASET_FACILITY_TOKENS, DATASET_FEATURES, settings
 from pfas_trace.storage.base import TableStorage
 
 StorageBackend = Literal["parquet", "bigquery"]
 
 # Table name -> local file. Must match the table names the repositories ask for.
-PARQUET_FILES = {"pfas_features": DATASET_FEATURES}
+PARQUET_FILES = {"pfas_features": DATASET_FEATURES, "pfas_facility_tokens": DATASET_FACILITY_TOKENS}
 BIGQUERY_CACHE_DIR = DATA_DIR / "bigquery"
 
 

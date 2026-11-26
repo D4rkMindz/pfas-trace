@@ -52,7 +52,7 @@ class BigQueryStorage(TableStorage):
         except NotFound as error:
             raise TableNotFound(
                 f"BigQuery table {self.table_id(table)} does not exist. 26H.DENG publishes it "
-                "with `pfas_import load --target online`."
+                "with `pfas_import load` (TARGET=cloud)."
             ) from error
 
     def columns(self, table: str) -> list[str]:

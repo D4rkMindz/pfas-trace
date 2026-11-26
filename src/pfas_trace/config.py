@@ -67,8 +67,8 @@ class Settings(BaseSettings):
     POSTGRES_MLFLOW_DB: str | None = None
 
     # Feature storage backend read by pfas_trace.repository.features
-    # parquet: DATA_DIR/features.parquet (02_FeatureExtraction.ipynb)
-    # bigquery: feature table published by the 26H.DENG pipeline
+    # parquet: DATA_DIR/features.parquet and DATA_DIR/facility_tokens.parquet (`make features`)
+    # bigquery: tables published by the 26H.DENG pipeline
     FEATURE_STORAGE: Literal["parquet", "bigquery"] = "parquet"
 
     # Google Cloud Platform (auth: `gcloud auth application-default login`)
@@ -118,7 +118,9 @@ _export_mlflow_auth(settings)
 DATA_DIR = UPath(settings.DATA_DIR)
 DATASET_IMPORT = DATA_DIR / "export.parquet"
 
+# Both written by `make features` from the 26H.DENG import files (last_import.parquet, last_facility_tokens.parquet).
 DATASET_FEATURES = DATA_DIR / "features.parquet"
+DATASET_FACILITY_TOKENS = DATA_DIR / "facility_tokens.parquet"
 
 DATASET_PRESUMPTIVE_USERS = DATA_DIR / "extract.presumptive-users.parquet"
 DATASET_USERS = DATA_DIR / "extract.users.parquet"

@@ -19,7 +19,7 @@ class ParquetStorage(TableStorage):
         if path is None or not path.exists():
             raise TableNotFound(
                 f"No parquet file for table {table!r} (expected {path}). "
-                "Run notebooks/preprocessing/02_FeatureExtraction.ipynb first."
+                "Run `make features` first (extracts the features with 26H.DENG)."
             )
         return path
 

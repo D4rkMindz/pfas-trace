@@ -90,3 +90,11 @@ tiles:
 	@command -v pmtiles >/dev/null || { echo "pmtiles CLI missing: brew install pmtiles, or https://github.com/protomaps/go-pmtiles/releases"; exit 1; }
 	@mkdir -p $(APPDATA)/tiles
 	pmtiles extract https://build.protomaps.com/$(PMTILES_SRC).pmtiles $(APPDATA)/tiles/france.pmtiles --bbox=-5.5,41.2,9.8,51.2 --maxzoom=13
+
+.phony: ui-check
+ui-check:
+	pnpm -C web check
+	pnpm -C web test --run
+	pnpm -C web build
+	pnpm -C web size
+	pnpm -C web exec playwright test

@@ -29,7 +29,8 @@
   let card = $state<{ kind: 'place'; id: number; origin: { x: number; y: number } } | { kind: 'point'; lon: number; lat: number } | null>(null);
   let inspector: Inspector | undefined = $state();
   let map: maplibregl.Map | undefined;
-  let worker: Worker | undefined;
+  // State, so the filter effect posts again once the worker has its data.
+  let worker = $state<Worker>();
   let chapters: StoryChapters | undefined = $state();
   let active = $state(Math.max(0, chapterIndex(location.hash)));
   let free = $state(location.hash === '#map');
@@ -85,10 +86,14 @@
       colors.set([c[0], c[1], c[2], a], 4 * i);
     }
     buffers = { positions, colors, show, n };
+    // Budget marks, read by the Playwright suite: worker round trip plus buffer build, and the first paint of dots.
+    if (performance.getEntriesByName('filter-start').length) performance.measure('filter', 'filter-start');
+    if (!performance.getEntriesByName('map-interactive').length) requestAnimationFrame(() => performance.mark('map-interactive'));
   });
 
   $effect(() => {
-    worker?.postMessage({ filter: { matrices: codes, yearFrom: from, yearTo: to, colourMode: mode === 'error' ? 'error' : free ? mode : 'measured' } });
+    if (worker) performance.mark('filter-start');
+    worker?.postMessage({ filter: { matrices: [...codes], yearFrom: from, yearTo: to, colourMode: mode === 'error' ? 'error' : free ? mode : 'measured' } });
   });
 
   // Camera: one focal move per chapter, a cut under prefers-reduced-motion.
@@ -145,6 +150,7 @@
   function pickAt(x: number, y: number, lon: number, lat: number) {
     if (!free) return;
     opener = document.activeElement;
+    performance.mark('inspector-start');
     const hit = overlay?.pickObject({ x, y, radius: 8, layerIds: ['locations'] });
     card = hit && hit.index >= 0 ? { kind: 'place', id: hit.index, origin: { x, y } } : { kind: 'point', lon, lat };
   }
@@ -172,7 +178,8 @@
 
   function skip() {
     free = true;
-    queueMicrotask(() => (document.querySelector('.maplibregl-canvas') as HTMLElement | null)?.focus());
+    // After the link's own navigation, which would otherwise take the focus back.
+    setTimeout(() => (document.querySelector('.maplibregl-canvas') as HTMLElement | null)?.focus());
   }
 
   $effect(() => {
@@ -204,9 +211,9 @@
   });
 </script>
 
-<MapView {layers} onready={(m, o) => ready(m, o as never)} />
 {#if crosshair && free}<div class="cross" aria-hidden="true"></div>{/if}
 <SkipLink onskip={skip} />
+<MapView {layers} onready={(m, o) => ready(m, o as never)} />
 <Legend cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={free && freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={free ? freeGroup : 'water'} />
 {#if free && meta}
   <Controls matrices={meta.matrices} bind:codes={freeCodes} bind:mode={freeMode} bind:facilities={facShow} onfly={flyTo} />

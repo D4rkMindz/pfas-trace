@@ -22,6 +22,8 @@
     return () => ctl.abort();
   });
 
+  $effect(() => { if (place) performance.measure('inspector-open', 'inspector-start'); });
+
   // FLIP: the card unfolds from the clicked dot and folds back into it; reduced motion skips the transform.
   function move(out: boolean) {
     if (!el || reduce()) return Promise.resolve();

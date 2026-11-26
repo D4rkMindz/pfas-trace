@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "test": "vitest"
+    "test": "vitest",
+    "size": "node scripts/size.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@deck.gl/core": "9.4.2",

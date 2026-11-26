@@ -14,3 +14,7 @@ __pycache__
 .venv/
 
 mlruns/
+
+web/node_modules
+web/dist
+appdata/

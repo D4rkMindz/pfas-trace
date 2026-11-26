@@ -54,3 +54,7 @@ stop:
 geo:
 	uv run python scripts/geo.py
 glyphs: geo
+
+.phony: web-dev
+web-dev:
+	pnpm -C web dev

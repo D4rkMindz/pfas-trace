@@ -1,0 +1,66 @@
+import { DataType, tableFromIPC, type Table } from 'apache-arrow';
+
+export interface Health { status: 'ok' | 'starting'; versions: Record<string, unknown> }
+// Shapes below follow §8.2/§8.3; only fields the UI reads are typed strictly.
+export interface Meta {
+  matrices: unknown;
+  source_groups: unknown;
+  departements: unknown;
+  thresholds: unknown;
+  champion: { version: string; run_name: string; family: string; test_rmse: number; test_r2: number };
+  [k: string]: unknown;
+}
+export type Story = Record<string, unknown>;
+export interface Facility {
+  id: number; name: string; city: string; category: string; type: string; source_group: string; distance_km: number;
+}
+export interface Place {
+  name: string; city: string; departement: string;
+  samples: { date: string; matrix: string; value: number; unit: string; level: number; predicted: number | null }[];
+  nearest: Facility[];
+  [k: string]: unknown;
+}
+export interface Prediction {
+  level: number; value: number; low: number; high: number; unit: string; p_nonzero: number;
+  nearest: Facility[]; attention?: unknown; model_version: string;
+}
+export type Columns = Record<string, ArrayLike<unknown>>;
+
+// ETag cache keyed by URL: a 304 returns the previous result.
+const cache = new Map<string, { etag: string; data: unknown }>();
+
+async function get<T>(url: string, signal: AbortSignal | undefined, parse: (r: Response) => Promise<T>): Promise<T> {
+  const prev = cache.get(url);
+  const res = await fetch(url, { signal, headers: prev ? { 'If-None-Match': prev.etag } : {} });
+  if (res.status === 304 && prev) return prev.data as T;
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const data = await parse(res);
+  const etag = res.headers.get('ETag');
+  if (etag) cache.set(url, { etag, data });
+  return data;
+}
+
+const json = <T>(url: string, signal?: AbortSignal) => get<T>(url, signal, (r) => r.json());
+
+/** Numeric columns become typed arrays (zero copy where possible), others plain arrays. */
+export function columns(table: Table): Columns {
+  const out: Columns = {};
+  for (const f of table.schema.fields) {
+    const col = table.getChild(f.name)!;
+    out[f.name] = DataType.isInt(f.type) || DataType.isFloat(f.type) ? (col.toArray() as ArrayLike<number>) : Array.from(col);
+  }
+  return out;
+}
+
+const arrow = (name: string, signal?: AbortSignal) =>
+  get(`/api/data/${name}.arrow`, signal, async (r) => columns(tableFromIPC(await r.arrayBuffer())));
+
+export const fetchHealth = (s?: AbortSignal) => json<Health>('/api/health', s);
+export const fetchMeta = (s?: AbortSignal) => json<Meta>('/api/meta', s);
+export const fetchStory = (s?: AbortSignal) => json<Story>('/api/story', s);
+export const fetchPlace = (id: number, s?: AbortSignal) => json<Place>(`/api/places/${id}`, s);
+export const fetchLocations = (s?: AbortSignal) => arrow('locations', s);
+export const fetchSamples = (s?: AbortSignal) => arrow('samples', s);
+export const fetchFacilities = (s?: AbortSignal) => arrow('facilities', s);
+export const fetchPredict = (p: { lat: number; lon: number; matrix: string; year: number }, s?: AbortSignal) =>
+  json<Prediction>(`/api/predict?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`, s);

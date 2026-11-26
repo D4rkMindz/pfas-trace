@@ -41,3 +41,10 @@ down:
 
 stop:
 	@$(COMPOSE) down -v --rmi all --remove-orphans
+########################################################################################################################
+# UI geo assets (départements, communes, glyphs)
+########################################################################################################################
+.phony: geo glyphs
+geo:
+	uv run python scripts/geo.py
+glyphs: geo

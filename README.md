@@ -169,5 +169,35 @@ needs Python 3.14. An existing clone is not updated automatically: run `git -C ~
 If MLflow rejects the requests with `403` / `Invalid Host header`, add `mlflow:5000` to `MLFLOW_SERVER_ALLOWED_HOSTS`
 of the MLflow server.
 
+## UI
+
+The UI in `web/` opens with a scrolled map story of PFAS measurements in France. It continues into a free map with a
+site inspector and a what-if predictor.
+
+### Local development
+
+```bash
+make features              # build data/features.parquet
+make geo                   # build the map geometry and glyphs
+make tiles                 # download the France basemap to appdata/tiles (needs the pmtiles CLI)
+uv run pfas-trace api      # start the API
+make web-dev               # start the Vite dev server
+```
+
+### Stack
+
+`make app-up` builds and starts the app stack from `docker-compose.app.yml`, `make app-down` stops it. With
+`OP_SERVICE_ACCOUNT_TOKEN` set, `app-up` reads the GCP credentials from 1Password and uses the `edge` profile,
+otherwise the `local` profile. `make predict` runs `pfas-trace predict` with the variables from `.env`.
+
+### Checks
+
+`make ui-check` runs svelte-check, vitest, the production build, the bundle size check and the Playwright budgets.
+You need `pnpm install` in `web/`, the Playwright Chromium (`pnpm -C web exec playwright install chromium`) and `uv`.
+Playwright starts the fixture API (`tests/fixtures/serve_fixture.py`, port 8765) and `vite preview` (port 4173)
+itself, so nothing has to run beforehand. The fps budget needs a real GPU.
+
+The prod runbook is in [docs/designs/pfas-ui.md](docs/designs/pfas-ui.md), section 14.
+
 # License
 proprietary (for now)

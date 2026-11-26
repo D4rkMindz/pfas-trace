@@ -1,10 +1,15 @@
 <script lang="ts">
+  import type * as maplibregl from 'maplibre-gl';
   import { fetchFacilities, fetchHealth, fetchLocations, fetchMeta, fetchSamples, fetchStory, type Columns, type Meta } from './lib/api';
   import { levelOf } from './lib/levels';
-  import { LEVEL_RGB, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
+  import { animate } from './lib/spring';
+  import { CHAPTERS, chapterIndex, loadLeft, saveLeft, type Story } from './lib/story';
+  import { LEVEL_RGB, bandLayers, departementLayer, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
   import Legend from './ui/Legend.svelte';
-  import LowerThird from './ui/LowerThird.svelte';
+  import SkipLink from './ui/SkipLink.svelte';
+  import StoryCaption from './ui/StoryCaption.svelte';
+  import StoryChapters from './ui/StoryChapters.svelte';
   import YearRuler from './ui/YearRuler.svelte';
   import type { FilterResult, SampleColumns } from './workers/filter';
 
@@ -13,31 +18,111 @@
   let from = $state(2010);
   let to = $state(2026);
   let meta = $state<Meta>();
-  let places = $state<number>();
+  let story = $state<Story>();
   let departements = $state<unknown>();
   let buffers = $state<LocationBuffers>();
   let facilities = $state<Columns>();
+  let result = $state<{ locs: Columns; r: FilterResult; m: Meta }>();
+  let map: maplibregl.Map | undefined;
   let worker: Worker | undefined;
+  let chapters: StoryChapters | undefined = $state();
+  let active = $state(Math.max(0, chapterIndex(location.hash)));
+  let free = $state(location.hash === '#map');
+  let cycle = $state<string | undefined>();
+  const left = location.hash === '#map' || chapterIndex(location.hash) >= 0 ? null : loadLeft();
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const ms = $derived(CHAPTERS[free ? CHAPTERS.length - 1 : active]!.map);
+  const first = $derived(story?.places.first_year ?? 2010);
+  const last = $derived(story?.places.last_year ?? 2026);
+  const levels = $derived(Object.fromEntries((story?.departements ?? []).map((d) => [d.code, d.level])));
+  const codes = $derived.by(() => {
+    const keys = cycle ? [cycle] : ms.matrices;
+    return (keys.length ? story?.matrices.filter((m) => keys.includes(m.key)) : story?.matrices)?.map((m) => m.code) ?? meta?.matrices.map((m) => m.code) ?? [];
+  });
+  const sources = $derived.by(() => {
+    const f = facilities as { lon: Float32Array; lat: Float32Array; class: Uint8Array } | undefined;
+    if (!f) return [];
+    return Array.from(f.class, (c, i) => ({ c, lon: f.lon[i]!, lat: f.lat[i]! })).filter((p) => p.c < 2);
+  });
 
   const layers = $derived([
-    departements && departementLayer(departements, Object.fromEntries((meta?.departements ?? []).map((d) => [d.code, d.level]))),
-    buffers && locationLayer(buffers),
-    facilities && facilityLayer(facilities as never),
-  ].filter(Boolean));
+    ms.layers.departements && departements && departementLayer(departements, levels),
+    ms.layers.dots && buffers && locationLayer(buffers),
+    ms.layers.bands && sources.length > 0 && bandLayers(sources),
+    ms.layers.facilities && facilities && facilityLayer(facilities as never),
+  ].flat().filter(Boolean));
 
-  function paint(cols: Columns, r: FilterResult, m: Meta) {
+  // Dots are rebuilt from the worker result so a chapter can dim or sharpen them without a refilter.
+  $effect(() => {
+    if (!result) return;
+    const { locs, r, m } = result;
+    const lon = locs.lon as Float32Array, lat = locs.lat as Float32Array;
     const n = r.has.length;
-    const lon = cols.lon as Float32Array, lat = cols.lat as Float32Array;
     const positions = new Float32Array(2 * n), colors = new Uint8Array(4 * n), show = new Float32Array(n);
     const group = new Map<number, 'water' | 'solid'>(m.matrices.map((x) => [x.code, x.unit_group]));
+    const miss = Math.log(story?.model.typical_factor ?? 1);
     for (let i = 0; i < n; i++) {
       positions[2 * i] = lon[i]!; positions[2 * i + 1] = lat[i]!;
       show[i] = r.has[i]!;
       if (!r.has[i]) continue;
-      const c = LEVEL_RGB[levelOf(r.value[i]!, group.get(r.matrix[i]!) ?? 'water', m.thresholds)];
-      colors.set([c[0], c[1], c[2], 255], 4 * i);
+      const lvl = levelOf(r.value[i]!, group.get(r.matrix[i]!) ?? 'water', m.thresholds);
+      const c = LEVEL_RGB[lvl];
+      const a = ms.mode === 'error' ? (Math.abs(r.colour[i]!) > miss ? 255 : 60) : ms.dimGreen && lvl === 1 ? 70 : 255;
+      colors.set([c[0], c[1], c[2], a], 4 * i);
     }
     buffers = { positions, colors, show, n };
+  });
+
+  $effect(() => {
+    worker?.postMessage({ filter: { matrices: codes, yearFrom: from, yearTo: to, colourMode: ms.mode === 'error' ? 'error' : 'measured' } });
+  });
+
+  // Camera: one focal move per chapter, a cut under prefers-reduced-motion.
+  $effect(() => {
+    const cam = ms.camera === 'hotspot' ? (story?.hotspot ? { center: [story.hotspot.lon, story.hotspot.lat] as [number, number], zoom: 10 } : CHAPTERS[0]!.map.camera as { center: [number, number]; zoom: number }) : ms.camera;
+    if (!map) return;
+    const o = { center: cam.center, zoom: cam.zoom };
+    if (reduce()) map.jumpTo(o); else map.flyTo({ ...o, essential: false });
+  });
+
+  // Chapter 3 shows one water type at a time.
+  $effect(() => {
+    const keys = ms.matrices;
+    if (free || !keys.length) { cycle = undefined; return; }
+    let i = 0;
+    cycle = keys[0];
+    const id = setInterval(() => (cycle = keys[++i % keys.length]), 1800);
+    return () => clearInterval(id);
+  });
+
+  // Chapter 6 sweeps the year range; every other chapter shows all years.
+  $effect(() => {
+    from = first;
+    if (!ms.sweepYears || free || reduce()) { to = last; return; }
+    return animate(first, last, (v) => (to = Math.round(v)));
+  });
+
+  $effect(() => {
+    if (free) { history.replaceState(null, '', '#map'); return; }
+    history.replaceState(null, '', `#c${active + 1}`);
+    saveLeft(active);
+  });
+
+  $effect(() => {
+    const h = () => (free = location.hash === '#map');
+    addEventListener('hashchange', h);
+    return () => removeEventListener('hashchange', h);
+  });
+
+  // Return to the chapter in the URL once the story has rendered.
+  $effect(() => {
+    if (story && !free && chapterIndex(location.hash) > 0) queueMicrotask(() => chapters?.go(active));
+  });
+
+  function skip() {
+    free = true;
+    queueMicrotask(() => (document.querySelector('.maplibregl-canvas') as HTMLElement | null)?.focus());
   }
 
   $effect(() => {
@@ -50,38 +135,37 @@
     };
     fetchHealth(s).then((h) => (status = `API ${h.status}`), failed);
     fetch('/geo/departements.geojson', { signal: s }).then((r) => r.json()).then((g) => (departements = g), () => {});
+    // The story is optional for the map: without it the chapters stay hidden.
+    fetchStory(s).then((x) => (story = x as unknown as Story), () => {});
     (async () => {
-      const [m, , locs] = await Promise.all([fetchMeta(s), fetchStory(s), fetchLocations(s)]);
+      const [m, locs] = await Promise.all([fetchMeta(s), fetchLocations(s)]);
       meta = m;
-      places = (locs.lon as Float32Array).length;
-      const all = [...m.matrices.keys()].map((i) => m.matrices[i]!.code);
-      // Background: samples and facilities, then the worker colours the dots.
+      const n = (locs.lon as Float32Array).length;
       const [samples, fac] = await Promise.all([fetchSamples(s), fetchFacilities(s)]);
       facilities = fac;
       worker = new Worker(new URL('./workers/filter.ts', import.meta.url), { type: 'module' });
       const s0 = samples as unknown as SampleColumns;
       // slice: Arrow columns can share one buffer, so copy before transferring.
       const cols: SampleColumns = { location: s0.location.slice(), day: s0.day.slice(), matrix: s0.matrix.slice(), value: s0.value.slice(), predicted: s0.predicted.slice() };
-      worker.onmessage = (e: MessageEvent<FilterResult>) => paint(locs, e.data, m);
-      worker.postMessage({ init: { cols, n: places } }, [cols.location.buffer, cols.day.buffer, cols.matrix.buffer, cols.value.buffer, cols.predicted.buffer] as ArrayBuffer[]);
-      worker.postMessage({ filter: { matrices: all, yearFrom: 2000, yearTo: 2100, colourMode: 'measured' } });
+      worker.onmessage = (e: MessageEvent<FilterResult>) => (result = { locs, r: e.data, m });
+      worker.postMessage({ init: { cols, n } }, [cols.location.buffer, cols.day.buffer, cols.matrix.buffer, cols.value.buffer, cols.predicted.buffer] as ArrayBuffer[]);
     })().catch(failed);
     return () => { ctl.abort(); worker?.terminate(); };
   });
 </script>
 
-<MapView {layers} />
-<a class="skip" href="#map">Skip to the map</a>
+<MapView {layers} onready={(m) => (map = m)} />
+<SkipLink onskip={skip} />
 <Legend cutoffs={meta?.thresholds.water ?? [100, 500]} />
-<LowerThird figure={places?.toLocaleString('en').replace(/,/g, ' ') ?? '—'} caption="places tested">
-  {#if unavailable}Data unavailable. The map shows France without measurements.{:else}Between 2010 and 2026, labs tested places in mainland France for PFAS.{/if}
-  <span class="sr">{status}</span>
-</LowerThird>
-<YearRuler first={2010} last={2026} bind:from bind:to />
+{#if story && !free}
+  <StoryChapters bind:this={chapters} {story} bind:active {left} />
+  <StoryCaption chapter={CHAPTERS[active]!} {story} />
+{/if}
+<span class="sr" role="status">{unavailable ? status : ''}</span>
+<YearRuler {first} {last} bind:from bind:to />
 
 <style>
   :global(*, *::before, *::after) { box-sizing: border-box; }
-  :global(html, body) { margin: 0; height: 100%; }
-  .skip { position: fixed; top: var(--s-4); left: var(--s-4); z-index: 6; padding: var(--s-2) var(--s-3); background: var(--slate); color: var(--on-slate); font-size: var(--t-sm); border-radius: var(--radius); }
+  :global(html, body) { margin: 0; min-height: 100%; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

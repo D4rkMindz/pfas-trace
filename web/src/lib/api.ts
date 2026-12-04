@@ -52,12 +52,24 @@ export function predictView(p: Prediction) {
 
 // ETag cache keyed by URL: a 304 returns the previous result.
 const cache = new Map<string, { etag: string; data: unknown }>();
+const STARTING_RETRY_MS = 2000;
 
 async function get<T>(url: string, signal: AbortSignal | undefined, parse: (r: Response) => Promise<T>): Promise<T> {
   const prev = cache.get(url);
   const res = await fetch(url, { signal, headers: prev ? { 'If-None-Match': prev.etag } : {} });
   if (res.status === 304 && prev) return prev.data as T;
-  if (!res.ok) throw new ApiError(url, res.status, await res.json().then((b) => b?.error, () => undefined));
+  if (!res.ok) {
+    const body = await res.json().catch(() => undefined);
+    // The API answers 503 "starting" until its first snapshot is built: wait for it instead of failing the page.
+    if (res.status === 503 && body?.status === 'starting') {
+      await new Promise((ok, fail) => {
+        const t = setTimeout(ok, STARTING_RETRY_MS);
+        signal?.addEventListener('abort', () => { clearTimeout(t); fail(signal.reason); }, { once: true });
+      });
+      return get(url, signal, parse);
+    }
+    throw new ApiError(url, res.status, body?.error);
+  }
   const data = await parse(res);
   const etag = res.headers.get('ETag');
   if (etag) cache.set(url, { etag, data });

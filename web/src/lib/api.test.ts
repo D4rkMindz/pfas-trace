@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
-import { fetchLocations, fetchMeta, fetchPredict } from './api';
+import { fetchLocations, fetchMeta, fetchPredict, fetchStory } from './api';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const ipc = () =>
   tableToIPC(
@@ -44,4 +44,17 @@ test('json fetchers pass the abort signal, build the query and throw on errors',
   expect(fetchMock.mock.calls[0]![0]).toBe('/api/predict?lat=45&lon=4&matrix=eau&year=2024');
   expect(fetchMock.mock.calls[0]![1].signal).toBe(ctl.signal);
   await expect(fetchMeta()).rejects.toThrow('503');
+});
+
+test('a 503 "starting" is retried until the API has its snapshot', async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{"status":"starting"}', { status: 503 }))
+    .mockResolvedValueOnce(new Response('{"chapters":[]}'));
+  vi.stubGlobal('fetch', fetchMock);
+  const story = fetchStory();
+  await vi.advanceTimersByTimeAsync(2000);
+  await expect(story).resolves.toEqual({ chapters: [] });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

@@ -4,11 +4,17 @@ __pycache__
 
 *-pycharm-support-libs/
 
-*.env
-!.env.template
+*.env*
+!.env.*.template
 
 .ipynb_checkpoints
 
 .claude/
 
 .venv/
+
+mlruns/
+
+web/node_modules
+web/dist
+appdata/

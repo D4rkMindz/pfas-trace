@@ -1,0 +1,139 @@
+"""Tests for the hurdle heads and loss of HurdleRegressor and the context input of OptimizedCNN."""
+import math
+
+import pytest
+import torch
+import torch.nn.functional as F
+
+from pfas_trace.model.cnn import OptimizedCNN
+
+N_SOURCES = 5
+N_MATRICES = 3
+SMALL = dict(encoder_channels=(8,), source_embedding_dim=2, matrix_embedding_dim=2, hidden_units=(16,))
+
+
+def _inputs(batch: int, n_context: int) -> torch.Tensor:
+    grid = torch.randn(batch, N_SOURCES * 4)
+    matrix = torch.randint(0, N_MATRICES, (batch, 1)).float()
+    context = torch.randn(batch, n_context)
+    return torch.cat([grid, matrix, context], dim=1)
+
+
+# --- HurdleRegressor --------------------------------------------------------------------------------
+
+def test_hurdle_outputs_combine_probability_and_clamped_level():
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, **SMALL).eval()
+    with torch.no_grad():
+        model.level_head.bias.fill_(-50.0)  # forces negative levels for some rows
+        model.level_head.weight.normal_()
+        out = model.outputs(_inputs(16, 0))
+
+    assert set(out) >= {"prediction", "logit", "level", "p_nonzero"}
+    torch.testing.assert_close(out["p_nonzero"], torch.sigmoid(out["logit"]))
+    torch.testing.assert_close(out["prediction"], torch.sigmoid(out["logit"]) * out["level"].clamp(min=0))
+    assert (out["prediction"] >= 0).all()
+
+
+@pytest.mark.parametrize(
+    ("nonzero_rate", "nonzero_level"),
+    [(0.28, 2.9), (0.5, 0.0), (0.9, 5.5)],
+)
+def test_hurdle_head_biases_start_at_training_statistics(nonzero_rate, nonzero_level):
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, nonzero_rate=nonzero_rate, nonzero_level=nonzero_level, **SMALL)
+    expected_logit = math.log(nonzero_rate / (1 - nonzero_rate))
+    assert model.nonzero_head.bias.item() == pytest.approx(expected_logit, abs=1e-6)
+    assert model.level_head.bias.item() == pytest.approx(nonzero_level, abs=1e-6)
+
+
+def _manual_terms(outputs, target, weight, level_loss_weight):
+    is_nonzero = (target > 0).float()
+    w = torch.ones_like(target) if weight is None else weight
+    bce_rows = F.binary_cross_entropy_with_logits(outputs["logit"], is_nonzero, reduction="none")
+    bce = (bce_rows * w).sum() / w.sum()
+    level_w = is_nonzero * w
+    level_mse = (((outputs["level"] - target) ** 2) * level_w).sum() / level_w.sum()
+    mse = (((outputs["prediction"] - target) ** 2) * w).sum() / w.sum()
+    return {"loss": bce + level_loss_weight * level_mse, "bce": bce, "level_mse": level_mse, "mse": mse}
+
+
+@pytest.mark.parametrize("level_loss_weight", [1.0, 0.25])
+@pytest.mark.parametrize("weighted", [False, True], ids=["unweighted", "weighted"])
+def test_hurdle_loss_terms(level_loss_weight, weighted):
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, level_loss_weight=level_loss_weight, **SMALL)
+    logit = torch.tensor([0.5, -1.0, 2.0, 0.0])
+    level = torch.tensor([1.0, 3.0, 2.0, -0.5])
+    outputs = {
+        "logit": logit,
+        "level": level,
+        "prediction": torch.sigmoid(logit) * level.clamp(min=0),
+    }
+    target = torch.tensor([0.0, 2.0, 0.0, 1.5])
+    weight = torch.tensor([1.0, 2.0, 0.5, 1.0]) if weighted else None
+
+    terms = model.loss_terms(outputs, target, weight)
+    expected = _manual_terms(outputs, target, weight, level_loss_weight)
+
+    assert set(terms) >= {"loss", "bce", "level_mse", "mse"}
+    for key, value in expected.items():
+        torch.testing.assert_close(terms[key], value, msg=key)
+
+
+def test_hurdle_level_mse_ignores_rows_with_zero_target():
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, **SMALL)
+    target = torch.tensor([0.0, 2.0])
+    base = {"logit": torch.zeros(2), "level": torch.tensor([0.0, 2.5]), "prediction": torch.zeros(2)}
+    changed = {**base, "level": torch.tensor([100.0, 2.5])}  # only the zero-target row changes
+
+    a = model.loss_terms(base, target)["level_mse"]
+    b = model.loss_terms(changed, target)["level_mse"]
+    torch.testing.assert_close(a, b)
+    torch.testing.assert_close(a, torch.tensor(0.25))
+
+
+# --- OptimizedCNN context input ---------------------------------------------------------------------
+
+def _shapes(model: torch.nn.Module) -> dict[str, tuple[int, ...]]:
+    return {name: tuple(p.shape) for name, p in model.named_parameters()}
+
+
+def test_optimized_cnn_without_context_matches_the_original_model():
+    torch.manual_seed(0)
+    original = OptimizedCNN(N_SOURCES, N_MATRICES, **SMALL)
+    torch.manual_seed(0)
+    explicit = OptimizedCNN(N_SOURCES, N_MATRICES, n_context=0, **SMALL)
+
+    assert _shapes(original) == _shapes(explicit)
+    assert sum(p.numel() for p in original.parameters()) == sum(p.numel() for p in explicit.parameters())
+
+    x = _inputs(4, 0)
+    assert x.shape[1] == N_SOURCES * 4 + 1
+    original.eval(), explicit.eval()
+    with torch.no_grad():
+        torch.testing.assert_close(original(x), explicit(x))
+
+
+def test_optimized_cnn_with_context_has_one_more_trunk_input():
+    without = OptimizedCNN(N_SOURCES, N_MATRICES, **SMALL)
+    with_context = OptimizedCNN(N_SOURCES, N_MATRICES, n_context=1, **SMALL)
+    assert with_context.trunk[0].in_features == without.trunk[0].in_features + 1
+
+
+def test_optimized_cnn_context_column_changes_the_prediction():
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, n_context=1, **SMALL).eval()
+    x = _inputs(8, 1)
+    assert x.shape[1] == N_SOURCES * 4 + 1 + 1
+    shifted = x.clone()
+    shifted[:, -1] += 3.0
+
+    with torch.no_grad():
+        prediction = model(x)
+        prediction_shifted = model(shifted)
+    assert prediction.shape == (8,)
+    assert not torch.allclose(prediction, prediction_shifted)
+
+
+def test_optimized_cnn_eval_is_deterministic():
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, n_context=1, **SMALL).eval()
+    x = _inputs(8, 1)
+    with torch.no_grad():
+        torch.testing.assert_close(model(x), model(x))

@@ -1,0 +1,13 @@
+.git
+.venv
+.env*
+.claude
+.impeccable
+mlruns
+data
+appdata
+exploration
+docs
+**/node_modules
+web/dist
+**/__pycache__

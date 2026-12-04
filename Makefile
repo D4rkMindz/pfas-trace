@@ -1,3 +1,6 @@
+# uv warns on every call when a shell has another project's (or a relative) VIRTUAL_ENV activated
+unexport VIRTUAL_ENV
+
 JUPYTER_PORT := 8888
 # password for local: XEfyLLhBxrK6LGGUMnDboT2*MFKbbfJe8_QqkgiQaNouuUtxPDt@m46j7@uFQHnG8-GP@ohsvZNp26qHrKxGh3MA6jbdgka9o
 # for hashing your own: run
@@ -20,13 +23,17 @@ test:
 # Features (extracted by the 26H.DENG pipeline, package pfas_import)
 ########################################################################################################################
 # DENG runs with the local object store (one folder per bucket under its LOCAL_DATA_DIR) and TARGET=local, so its
-# ingestion state lives in the PostgreSQL of DENG's docker stack, which must be running (`make up` in DENG_DIR).
+# ingestion state lives in the PostgreSQL of DENG's docker stack; `features` starts that one container.
 DENG_DIR ?= ../../ai/26H.DENG
-DENG := cd $(DENG_DIR) && OBJECT_STORE=local TARGET=local uv run --env-file .env
+# env -u VIRTUAL_ENV: an activated venv of this project would make uv warn on every DENG call
+DENG := cd $(DENG_DIR) && env -u VIRTUAL_ENV OBJECT_STORE=local TARGET=local uv run --env-file .env
+# Fixed project name: every DENG checkout (worktrees too) shares the one pi-postgres container and its volume.
+DENG_COMPOSE := cd $(DENG_DIR) && docker compose -p 26hdeng --env-file .env --env-file .env.docker
 DENG_IMPORT_DIR = $(shell $(DENG) python -c "from pfas_import.config import get_settings; s = get_settings(); print(s.local_data_dir / s.buckets[1])")
 
 .phony: features
 features:
+	$(DENG_COMPOSE) up -d --wait postgres
 	$(DENG) pfas_import extract
 	$(DENG) pfas_import transform
 	cp "$(DENG_IMPORT_DIR)/last_import.parquet" data/features.parquet
@@ -55,9 +62,30 @@ geo:
 	uv run python scripts/geo.py
 glyphs: geo
 
-.phony: web-dev
+.phony: api web-install web-dev
+api:
+	uv run --env-file .env pfas-trace api
+
+web-install:
+	pnpm -C web install
+
 web-dev:
 	pnpm -C web dev
+
+# One command from a fresh checkout to the running UI; Ctrl-C stops the API and the web server.
+# FEATURE_STORAGE defaults to parquet so predict never overwrites the shared BigQuery pfas_predictions.
+.phony: setup dev
+setup: export FEATURE_STORAGE ?= parquet
+setup:
+	$(MAKE) features geo web-install
+	@[ -f $(APPDATA)/tiles/france.pmtiles ] || $(MAKE) tiles
+	$(MAKE) predict
+	$(MAKE) dev
+
+# parquet too: DENG publishes no pfas_facilities to BigQuery, so the API cannot build its snapshot from there.
+dev: export FEATURE_STORAGE ?= parquet
+dev:
+	$(MAKE) -j2 api web-dev
 
 ########################################################################################################################
 # App stack (docker-compose.app.yml), tiles, predict
@@ -83,6 +111,13 @@ app-down:
 
 predict:
 	uv run --env-file .env pfas-trace predict
+
+# Promote an MLflow run to pfas-trace@champion, only if it serves the predictions it logged (make champion RUN=<run_id>).
+.phony: champion
+champion:
+	@[ -n "$(RUN)" ] || { echo "usage: make champion RUN=<run_id>"; exit 1; }
+	uv run --env-file .env pfas-trace serving-check $(RUN)
+	uv run --env-file .env python -c "import mlflow; v = mlflow.register_model('runs:/$(RUN)/model', 'pfas-trace'); mlflow.MlflowClient().set_registered_model_alias('pfas-trace', 'champion', v.version)"
 
 # Protomaps daily build (https://maps.protomaps.com/builds/), France bbox.
 PMTILES_SRC ?= $(shell date -u -v-2d +%Y%m%d 2>/dev/null || date -u -d '2 days ago' +%Y%m%d)

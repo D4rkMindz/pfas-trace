@@ -98,11 +98,12 @@ two backends:
   `pfas_import load` (DENG with `TARGET=cloud`)
 
 `make features` runs `pfas_import extract` and `pfas_import transform` in the DENG checkout (`DENG_DIR`, default
-`../../ai/26H.DENG`) with the local object store and copies the two import files to `data/`. DENG keeps its
-ingestion state in PostgreSQL, so its docker stack must be running (`make up` in the DENG checkout):
+`../../ai/26H.DENG`) with the local object store and copies the import files (features, facility tokens,
+facilities) to `data/`. DENG keeps its ingestion state in PostgreSQL, so `make features` first starts DENG's
+`pi-postgres` container:
 
 ```bash
-make features DENG_DIR=../../ai/26H.DENG
+make features DENG_DIR=../../ai/26H.DENG-pfas-ui
 ```
 
 Set `FEATURE_STORAGE` in `.env`, or pass the backend explicitly:
@@ -176,13 +177,42 @@ site inspector and a what-if predictor.
 
 ### Local development
 
+You need `uv`, `pnpm`, Docker, the pmtiles CLI (`brew install pmtiles`) and MLflow access in `.env`
+(`MLFLOW_TRACKING_URI=https://ml.darker.dev` with your credentials). You also need a 26H.DENG checkout of branch
+`feature/pfas-ui` with its `.env` and `.env.docker`, because only that branch writes `pfas_facilities` until it is
+merged. Here it is the worktree `../../ai/26H.DENG-pfas-ui`.
+
+One command does the full setup and then serves the API on http://localhost:8000 and the UI on
+http://localhost:5173 (story) and http://localhost:5173/#map (free map). Ctrl-C stops both. It skips `make tiles`
+when `appdata/tiles/france.pmtiles` exists and uses `FEATURE_STORAGE=parquet` unless you exported another value:
+
 ```bash
-make features              # build data/features.parquet
-make geo                   # build the map geometry and glyphs
-make tiles                 # download the France basemap to appdata/tiles (needs the pmtiles CLI)
-uv run pfas-trace api      # start the API
-make web-dev               # start the Vite dev server
+make setup DENG_DIR=../../ai/26H.DENG-pfas-ui
 ```
+
+Later, `make dev` starts only the API and the UI. The steps one by one, terminal 1:
+
+```bash
+export FEATURE_STORAGE=parquet  # local tables in data/; with bigquery, make predict overwrites the shared pfas_predictions
+make features DENG_DIR=../../ai/26H.DENG-pfas-ui  # starts DENG's PostgreSQL, writes data/features, facility_tokens, facilities.parquet
+make geo                        # map geometry, glyphs and basemap sprite
+make tiles                      # France basemap into appdata/tiles (2.4 GB)
+make predict                    # scores every site with pfas-trace@champion into data/predictions.parquet
+make api                        # API on http://localhost:8000, keep it running
+```
+
+Terminal 2:
+
+```bash
+make web-install                # pnpm install in web/
+make web-dev                    # http://localhost:5173 (story), http://localhost:5173/#map (free map)
+```
+
+The API answers `/api/health` with `starting` while it builds its snapshot (a few seconds), then with `ok`.
+
+`make predict` and `make api` use the MLflow model `pfas-trace` with alias `champion`. To promote another run, use
+`make champion RUN=<run_id>`. It runs `pfas-trace serving-check` first and registers and aliases the run only if
+the check passes. Version 1 is the `optimized-cnn` run `6bf85c9e1460444ca4ede7f6e53c8a15`.
 
 ### Stack
 

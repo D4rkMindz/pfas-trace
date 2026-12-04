@@ -55,6 +55,14 @@ def test_serving_check(family, env):
     assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
 
 
+def test_serving_check_across_backend_dtypes(env):
+    storage, _, (name, run_id) = env
+    served = fake_features()  # the run logged naive dates and float64; serve UTC dates and float32
+    served["date"] = served["date"].dt.tz_localize("UTC")
+    storage.write_table(FEATURE_TABLE, served.astype({"lat": "float32", "lon": "float32"}))
+    assert predict.serving_check(run_id, storage=storage, champion=Champion.load(name, "champion")) < predict.SERVING_TOLERANCE
+
+
 def test_serving_check_of_unregistered_run(env):
     import mlflow
     storage, _, _ = env

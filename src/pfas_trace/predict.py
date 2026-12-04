@@ -86,7 +86,12 @@ def serving_check(run_id: str, storage: TableStorage | None = None, champion: Ch
     logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
         run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
     keys = ["name", "date", "lat", "lon", "matrix"]
-    rows = FeatureRepository(storage).features().merge(logged[[*keys, "y_pred"]], on=keys)
+    features = FeatureRepository(storage).features()
+    # The run may have trained on the other backend: BigQuery has UTC dates and float64, DENG parquet naive and float32.
+    naive = lambda s: s.dt.tz_convert(None) if s.dt.tz is not None else s  # noqa: E731
+    features["date"], logged["date"] = naive(features["date"]), naive(logged["date"])
+    logged = logged.astype({"lat": features["lat"].dtype, "lon": features["lon"].dtype})
+    rows = features.merge(logged[[*keys, "y_pred"]], on=keys)
     if rows.empty:
         raise ValueError(f"No feature rows match the test rows of run {run_id}")
     out = champion.predict(rows, FacilityTokenRepository(storage).tokens())

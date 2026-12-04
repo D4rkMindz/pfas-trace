@@ -54,7 +54,7 @@ class Champion:
     model: object = field(repr=False)
     preprocessors: dict[str, object] = field(repr=False)
     residuals: pd.DataFrame = field(repr=False)  # columns: matrix, residual
-    uri: str = ""  # models:/name/version, or runs:/run_id/model for a run that is not registered
+    uri: str = ""  # models:/name/version, or models:/<logged model id> for a run that is not registered
 
     @classmethod
     def load(cls, name: str, alias: str, client: MlflowClient | None = None) -> Champion:
@@ -65,7 +65,11 @@ class Champion:
     @classmethod
     def from_run(cls, run_id: str, client: MlflowClient | None = None) -> Champion:
         """Load the model logged by `run_id`, registered or not (no name, alias or version)."""
-        return cls._load(client or MlflowClient(), run_id, f"runs:/{run_id}/model", None, None, None)
+        client = client or MlflowClient()
+        # Not runs:/<id>/model: MLflow 3 keeps models outside the run's artifacts, the server answers that path with
+        # a 500 and the client retries for minutes before falling back. The last logged model is the explicit one.
+        model_id = client.get_run(run_id).outputs.model_outputs[-1].model_id
+        return cls._load(client, run_id, f"models:/{model_id}", None, None, None)
 
     @classmethod
     def _load(cls, client: MlflowClient, run_id: str, uri: str, name, alias, version) -> Champion:

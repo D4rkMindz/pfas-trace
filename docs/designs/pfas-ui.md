@@ -3,8 +3,8 @@
 Status: plan, for review. Decisions in §1 came from a design interview on 2026-11-26 and are settled.
 Product truth: `PRODUCT.md`. Visual direction contract: `.impeccable/surfaces/web-src-app-svelte.md`.
 
-The UI tells the project's finding as a story on one full-screen map of France, then hands visitors
-the map. It reads live data from BigQuery and runs the MLflow `champion` model for any point a visitor
+The UI tells the project's finding as a story page with static map excerpts (`/`), then hands visitors
+the full-screen map (`/map`). It reads live data from BigQuery and runs the MLflow `champion` model for any point a visitor
 clicks.
 
 ## 1. Decisions
@@ -13,7 +13,7 @@ clicks.
 |---|---|
 | Audience | HSLU graders (projector) and the public (phones, cold from a link). English. |
 | Mode | Experience: the map is the work and fills every viewport. |
-| Story | 9 scrolled chapters over one pinned map, then the free map (§8). A "Skip to the map" link stays visible. The URL hash keeps the chapter. |
+| Story | A plain article at `/`: 9 chapters, each with its text, its figure and a static SVG excerpt of the map built by the API (§8.5). It ends with an "Explore the map" button to the free map at `/map`. A "Skip to the map" link sits at the top. Revised 2026-12-04: scrolling chapters over the live map felt slow and blocked clicks on the map. |
 | Numbers | Computed live by `/api/story`. Claims that depend on the data have a guard and fall back to neutral wording. |
 | Look | Vigilance map world: 4 levels green/yellow/orange/red, départements as flat fields during the story, dots on the free map, broadcast lower-third captions (§9). |
 | Levels (ng/l) | 1 below detection (`pfas_sum` = 0), 2 > 0 and < 100, 3 100 to 500, 4 > 500. ng/kg matrices: level 2 to 4 at the terciles of their detected values, labelled as such. |
@@ -248,6 +248,7 @@ All responses carry `ETag`. Arrow responses: `Content-Type: application/vnd.apac
 | `GET /api/data/locations.arrow`, `samples.arrow`, `facilities.arrow` | 8.1 |
 | `GET /api/meta` | matrix dictionary with unit and unit group (`water` / `solid`), source group dictionary with labels, département codes and names, level thresholds (water fixed, solid terciles computed), champion `{version, run_name, family, test_rmse, test_r2}` |
 | `GET /api/story` | §8.3 |
+| `GET /api/story/{chapter}.svg` | the chapter's figure (§8.5), `image/svg+xml`, gzip; 404 for a chapter without one |
 | `GET /api/places/{location_id}` | name, city, département, all samples (date, matrix, value, unit, level, predicted), 5 nearest facilities (id, name, city, category, type, source_group, distance_km) |
 | `GET /api/predict?lat=&lon=&matrix=&year=` | §8.4 |
 | `GET /api/facilities/{facility_id}` | facility row plus the count and median of water samples within 5 km |
@@ -283,6 +284,24 @@ Response: `level`, `value`, `low`, `high`, `unit`, `p_nonzero`, `nearest` (the 5
 in `/api/places`), `attention` (when present: share per token for the 32 nearest, with facility ids),
 `model_version`. Budget: < 300 ms end to end on srv67.
 
+### 8.5 Story figures (`pfas_trace/api/figures.py`)
+
+The API draws one SVG per chapter from the snapshot and the story body, right after the story, each time
+a new snapshot is swapped in (at startup and after every pipeline run), and never per request. Until
+both exist, `/api/story` and the figures answer 503 `starting`, which the client retries. If drawing
+fails, the story still goes out and the figures answer 503.
+
+- Projection: equirectangular, x scaled by cos 46.5°. Context: département outlines, Natural Earth
+  rivers (`rivers.geojson`, `make geo`) clipped to the land, eight cities.
+- Places are drawn as 10 km cells, each at the highest level that at least 10% of its samples reach
+  (the département rule, `story.REACH`). A cell is faded unless at least 10% of its samples stand out.
+- c1 départements by level · c2 cells, faded where nothing was detected · c3 surface, ground and
+  drinking water side by side · c4 facilities by class · c5 detection share bars per distance band and
+  the 5/25/50 km rings around the hotspot (or the first producer) · c6 samples per year with the
+  detection share · c7 15 km around the hotspot, absent without one · c8 cells, solid where the model
+  missed by more than its typical factor · c9 no figure.
+- Text uses a system sans: an SVG in `<img>` cannot load the page's web fonts.
+
 ## 9. Visual direction
 
 The contract in `.impeccable/surfaces/web-src-app-svelte.md` binds every UI step. Agents doing UI
@@ -292,10 +311,10 @@ the contract text into source files or the bundle. In short:
 - Pale sea-grey ground, land a shade lighter, départements as flat fields with 1 px white borders.
 - Four levels in vigilance green, yellow, orange and red, tuned to a strict lightness ramp and always
   paired with the level number 1 to 4, so they read in greyscale and for colour-blind visitors.
-- Broadcast lower third in a dark slate bar for chapter text. Legend: four swatches, top right.
-  Facilities: small slate pictograms by class.
+- Story page: chapter title in the caption face, the chapter figure as a large number, text, then the
+  map excerpt. Free map legend: four swatches, top right. Facilities: small slate pictograms by class.
 - A year ruler along the bottom edge with every year from first to last.
-- One shared spring for every changing number. One focal move per chapter. The inspector unfolds from
+- One shared spring for every changing number on the map. The inspector unfolds from
   the clicked dot and folds back into it. A clicked point shows its pending ring before the answer.
 - Faces: picked at P10 under craft-floor rules (a workhorse sans for UI, a broadcast caption
   register), self-hosted woff2, `font-display: swap`.
@@ -305,7 +324,7 @@ the contract text into source files or the bundle. In short:
 Copy follows stop-slop: active voice, no em dashes, no adverbs. `{…}` are `/api/story` values.
 Percentages are whole numbers, counts use thin-space thousands. Each chapter makes one focal move.
 
-| # | Map state (focal move) | Copy |
+| # | Excerpt (§8.5) | Copy |
 |---|---|---|
 | 1 | Flat-coloured départements at France zoom, no dots | Between {first_year} and {last_year}, labs tested {places} places in mainland France for PFAS. They took {samples} samples. |
 | 2 | Dots coloured by level, green ones dimmed | {below_detection}% of those samples showed no PFAS above the lab's detection limit. Green means a lab looked and found nothing it could measure. |
@@ -317,8 +336,9 @@ Percentages are whole numbers, counts use thin-space thousands. Each chapter mak
 | 8 | Dots coloured by model error | Our model predicts a sample's PFAS level from the industry around it. On places it never saw in training, it explains {r2}% of the variation. A typical prediction is off by a factor of {factor}. The outlined dots show where it got the level wrong. |
 | 9 | Département fields fade (off), free-map controls slide in | Your turn. Click anywhere in France to see the nearest PFAS sources and what the model expects there. Click a dot to see what labs measured. |
 
-Départements carry the fill in chapters 1 and 4 and sit faded (35% opacity) under the dots in chapters 2, 3, 5, 6, 7 and 8, using `departements[].level`. The legend
-says: "Colour: the highest level found in at least 1 in 10 samples."
+The map-state column above is the original design. The excerpts now follow §8.5. Chapter 8 says
+"solid cells" and chapter 9 says "Open the map and click anywhere…". The free map legend says:
+"Colour: the highest level found in at least 1 in 10 samples."
 
 Footnote (chapter 2 and the legend's info button): "Levels 3 and 4 start at the EU drinking-water limits:
 100 ng/l for the sum of 20 PFAS and 500 ng/l for total PFAS (Directive (EU) 2020/2184, in force from
@@ -339,26 +359,27 @@ web/
   public/geo/departements.geojson, communes.json        (make geo, committed)
   public/glyphs/…                                       (make glyphs, committed)
   public/fonts/…
-  src/main.ts, App.svelte
+  src/main.ts               `/map` loads App.svelte (lazily, with MapLibre), anything else Story.svelte
+  src/Story.svelte          the story page: /api/story text and /api/story/<id>.svg figures
+  src/App.svelte            the free map
   src/lib/api.ts            fetch + Arrow decode into typed arrays, ETag revalidation
   src/lib/levels.ts         thresholds and level functions (unit tests)
-  src/lib/story.ts          chapter config: copy templates, guards, map state per chapter
+  src/lib/story.ts          chapter config: copy templates, guards, figures, alt text
   src/lib/format.ts         numbers, units, thin-space thousands (unit tests)
   src/lib/spring.ts         the shared spring
   src/workers/filter.ts     latest-sample-in-filter per location (unit tests)
   src/map/Map.svelte        MapLibre + PMTiles + deck MapboxOverlay (interleaved)
   src/map/style.ts          vigilance basemap style from @protomaps/basemaps layers
-  src/map/layers.ts         deck layers: départements, locations, facilities, bands, pending ring
-  src/ui/…                  LowerThird, Legend, YearRuler, Controls, Search, Inspector, WhatIf, SkipLink
+  src/map/layers.ts         deck layers: locations, facilities, pending ring
+  src/ui/…                  Legend, YearRuler, Controls, Search, Inspector, WhatIf
   tests/e2e/…               Playwright (§11)
 ```
 
 ### 10.2 Data flow
 
-1. First paint: `/api/meta`, `/api/story` (small JSON) and `locations.arrow` load in parallel. The map
-   and chapter 1 render from these alone.
-2. `samples.arrow` and `facilities.arrow` load in the background during chapter 1 (prefetch rule) and
-   are transferred to the worker as ArrayBuffers.
+1. The story page loads `/api/story` and the figures only. The map page loads `/api/meta`,
+   `/api/story` (year range, typical error) and `locations.arrow` in parallel.
+2. `samples.arrow` and `facilities.arrow` follow and are transferred to the worker as ArrayBuffers.
 3. The worker computes per location the latest sample in the filter (matrix set, year range), its
    level and the colour-mode value (measured, predicted, or error = log1p(measured) − log1p(predicted)),
    and returns typed arrays. Budget: < 30 ms for all samples.
@@ -367,16 +388,15 @@ web/
 5. Revalidation: every 5 minutes and on window focus, `If-None-Match` requests. A new ETag swaps the data
    without moving the camera.
 
-### 10.3 Story engine
+### 10.3 Story page
 
-The map is `position: fixed` behind a column of chapter sections. An `IntersectionObserver` sets the
-active chapter, which applies that chapter's map state: camera `flyTo`, or a cut with
-`prefers-reduced-motion`, plus layer visibility and colour mode. The next chapter's state and data are
-prepared in advance. Arrow keys and Page Up/Down move between chapters. The hash `#c3` restores a
-chapter, `#map` opens the free map. A visitor who returns sees a small flag on the chapter they left
-(localStorage, read in try/catch).
+`/` is a plain article, with no map library and no Arrow data. Each chapter is a section `#c1`…`#c9`
+(native anchors), with its text and its figure next to each other. Wide figures (c3, c5, c6) sit under
+the text and scroll sideways on phones. The old `/#map` link redirects to `/map`.
 
-### 10.4 Free map
+### 10.4 Free map (`/map`)
+
+A "Back to the story" link sits top left.
 
 Controls: a matrix switch (water group by default, unit-aware), a year range brush on the year ruler,
 facility class toggles, colour mode (measured / predicted / error, error on a diverging scale with its
@@ -396,7 +416,7 @@ the commune).
 
 ### 10.5 Mobile
 
-Below 720 px the lower third becomes a bottom sheet, controls collapse into one sheet, and the
+Below 720 px controls collapse into one sheet, and the
 inspector and what-if card open as bottom sheets. Touch targets are ≥ 44 px.
 
 ## 11. Quality budgets and checks

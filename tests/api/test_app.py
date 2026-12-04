@@ -2,8 +2,10 @@ import asyncio
 import io
 import json
 import time
+import xml.etree.ElementTree as ET
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
@@ -39,7 +41,7 @@ GOOD = {"lat": 45.0, "lon": 2.0, "matrix": "Surface water", "year": 2020}
 def test_starting(root):
     c = TestClient(create_app(_store(root)))
     assert c.get("/api/health").json() == {"status": "starting", "versions": {}}
-    for url in ("/api/meta", "/api/story", "/api/places/0", "/api/predict", "/api/data/samples.arrow", "/api/facilities/0"):
+    for url in ("/api/meta", "/api/story", "/api/story/c1.svg", "/api/places/0", "/api/predict", "/api/data/samples.arrow", "/api/facilities/0"):
         r = c.get(url, params=GOOD if "predict" in url else None)
         assert (r.status_code, r.json()) == (503, {"status": "starting"})
 
@@ -71,6 +73,44 @@ def test_story_is_not_recomputed_per_request(root, monkeypatch):
     asyncio.run(store.check())
     monkeypatch.setattr(story_mod, "champion_evaluation", lambda snap: 1 / 0)
     assert c.get("/api/story").status_code == 200
+
+
+def test_story_figures(client):
+    story = client.get("/api/story").json()
+    ids = {"c1", "c2", "c3", "c4", "c5", "c6", "c8"} | ({"c7"} if story["hotspot"] else set())
+    for chapter in ("c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"):
+        r = client.get(f"/api/story/{chapter}.svg")
+        if chapter not in ids:
+            assert r.status_code == 404
+            continue
+        assert r.status_code == 200 and r.headers["content-type"] == "image/svg+xml"
+        assert r.headers["content-encoding"] == "gzip"
+        assert len(r.content) < 150_000 * (2 if chapter == "c3" else 1)  # c3 holds three maps
+        assert b"nan" not in r.content.lower() and b"inf" not in r.content.lower()
+        svg = ET.fromstring(r.content)
+        assert svg.find("{http://www.w3.org/2000/svg}title").text
+        assert client.get(f"/api/story/{chapter}.svg", headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    c1 = ET.fromstring(client.get("/api/story/c1.svg").content)
+    filled = [e for e in c1.iter("{http://www.w3.org/2000/svg}path") if e.get("stroke") == "#ffffff"]
+    assert len(filled) == 4  # one per fixture département
+    assert client.get("/api/story/c9.svg").status_code == 404
+
+
+def test_story_figures_are_not_rebuilt_per_request(root, monkeypatch):
+    store = _store(root)
+    c = TestClient(create_app(store))
+    asyncio.run(store.check())
+    monkeypatch.setattr(app_mod, "build_figures", lambda *a: 1 / 0)
+    assert c.get("/api/story/c1.svg").status_code == 200
+
+
+def test_figure_failure_only_hits_figures(root, monkeypatch):
+    monkeypatch.setattr(app_mod, "build_figures", lambda *a: 1 / 0)
+    store = _store(root)
+    c = TestClient(create_app(store))
+    asyncio.run(store.check())
+    assert c.get("/api/story").status_code == 200
+    assert c.get("/api/story/c1.svg").status_code == 503
 
 
 def test_places(client):
@@ -131,8 +171,8 @@ def test_predict_missing_param(client):
 
 
 def test_nan_is_null():
-    assert json.loads(json.dumps(app_mod.clean({"a": float("nan"), "b": np.float32("inf"), "c": [np.int64(2)]}))) == {
-        "a": None, "b": None, "c": [2]}
+    assert json.loads(json.dumps(app_mod.clean({"a": float("nan"), "b": np.float32("inf"), "c": [np.int64(2)], "d": pd.NA}))) == {
+        "a": None, "b": None, "c": [2], "d": None}
 
 
 def test_predict_p95(client):

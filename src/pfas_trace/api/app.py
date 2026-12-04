@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gzip
 import json
 import logging
 import math
@@ -17,6 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from pfas_trace.api import story as story_mod
+from pfas_trace.api.figures import build_figures
 from pfas_trace.api.snapshot import NO_DEPT, WATER_UNIT, Snapshot, SnapshotStore, assign_departements, load_departements
 
 log = logging.getLogger(__name__)
@@ -25,7 +27,9 @@ ARROW = {"locations": "locations.arrow", "samples": "samples.arrow", "facilities
 
 
 def clean(o):
-    """JSON-safe copy: numpy scalars to Python, NaN and inf to None."""
+    """JSON-safe copy: numpy scalars to Python, NaN, inf and pd.NA to None."""
+    if o is pd.NA:
+        return None
     if isinstance(o, dict):
         return {k: clean(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
@@ -51,7 +55,8 @@ def _nearest(snap: Snapshot, tokens: pd.DataFrame, n: int = 5) -> list[dict]:
 
 def create_app(store: SnapshotStore) -> FastAPI:
     app = FastAPI(title="PFAS trace", docs_url=None, redoc_url=None, openapi_url=None)
-    state = {"story": None, "cache": OrderedDict(), "cache_etag": None, "shapes": None}  # story: (etag, bytes, metrics)
+    # story: (etag, bytes, metrics); figures: (etag, {chapter: gzip-encoded SVG})
+    state = {"story": None, "figures": None, "building": None, "cache": OrderedDict(), "cache_etag": None, "shapes": None}
 
     # The story (and the champion's MLflow metrics) is computed once per swapped-in snapshot, never per request.
     original_check = store.check
@@ -62,13 +67,22 @@ def create_app(store: SnapshotStore) -> FastAPI:
         snap = store.current
         if snap is None or snap is before:
             return
+        state["building"] = snap.etag  # story and figures answer "starting" until they are built
         try:
             evaluation = await asyncio.to_thread(story_mod.champion_evaluation, snap)
-            body = await asyncio.to_thread(story_mod.build_story, snap, evaluation)
-            state["story"] = (snap.etag, json.dumps(clean(body)).encode(), evaluation[0])
+            body = clean(await asyncio.to_thread(story_mod.build_story, snap, evaluation))
         except Exception:
             log.exception("Building the story failed; /api/story answers 503")
-            state["story"] = None
+            state.update(story=None, figures=None, building=None)
+            return
+        try:  # before the story goes out, so the page never asks for a figure that is not there yet
+            figures = await asyncio.to_thread(build_figures, snap, body, store._geo_dir)
+            state["figures"] = (snap.etag, {k: gzip.compress(v, compresslevel=6) for k, v in figures.items()})
+        except Exception:
+            log.exception("Building the story figures failed; /api/story/<chapter>.svg answers 503")
+            state["figures"] = None
+        state["story"] = (snap.etag, json.dumps(body).encode(), evaluation[0])
+        state["building"] = None
 
     store.check = check
 
@@ -147,8 +161,24 @@ def create_app(store: SnapshotStore) -> FastAPI:
             return starting()
         cached = state["story"]
         if cached is None or cached[0] != snap.etag:
+            if state["building"] == snap.etag:
+                return starting()
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return reply(request, snap, cached[1])
+
+    @app.get("/api/story/{chapter}.svg")
+    async def story_figure(request: Request, chapter: str):
+        snap = store.current
+        if snap is None:
+            return starting()
+        cached = state["figures"]
+        if cached is None or cached[0] != snap.etag:
+            if state["building"] == snap.etag:
+                return starting()
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        if chapter not in cached[1]:
+            return error("not_found", 404)
+        return reply(request, snap, cached[1][chapter], media="image/svg+xml", headers={"Content-Encoding": "gzip"})
 
     @app.get("/api/places/{location_id}")
     async def place(request: Request, location_id: int = Path(ge=0, le=2**32)):

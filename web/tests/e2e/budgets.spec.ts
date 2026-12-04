@@ -5,7 +5,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 const measures = (page: Page, name: string) =>
   page.evaluate((n) => performance.getEntriesByName(n).map((e) => e.duration), name);
 const free = async (page: Page) => {
-  await page.goto('/#map');
+  await page.goto('/map');
   await page.waitForFunction(() => performance.getEntriesByName('map-interactive').length > 0);
 };
 // Dots sit about every 14 px, so a coarse grid of clicks finds one; a miss opens the what-if card, which the next click replaces.
@@ -36,7 +36,7 @@ test('cold load to interactive map < 1.5 s at 50 Mbit/s, 20 ms', async ({ page }
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 50e6 / 8, uploadThroughput: 50e6 / 8 });
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
-  await page.goto('/#map');
+  await page.goto('/map');
   await page.waitForFunction(() => performance.getEntriesByName('map-interactive').length > 0);
   const t = await page.evaluate(() => performance.getEntriesByName('map-interactive')[0]!.startTime);
   report('cold load ms', t.toFixed(0));
@@ -93,7 +93,7 @@ test.describe('axe (WCAG 2.2 AA)', () => {
   };
   test('story', async ({ page }) => {
     await page.goto('/');
-    await page.waitForSelector('#c1');
+    await page.waitForSelector('#c1 img');
     await clean(page);
   });
   test('free map', async ({ page }) => { await free(page); await clean(page); });
@@ -112,13 +112,33 @@ test.describe('axe (WCAG 2.2 AA)', () => {
   });
 });
 
+test('story: every figure loads and the button opens the map', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('#c9');
+  const imgs = page.locator('article img');
+  const n = await imgs.count();
+  expect(n).toBeGreaterThanOrEqual(7);
+  for (let i = 0; i < n; i++) {
+    await imgs.nth(i).scrollIntoViewIfNeeded();
+    await expect.poll(() => imgs.nth(i).evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+  }
+  await page.getByRole('link', { name: 'Explore the map' }).click();
+  await expect(page).toHaveURL(/\/map$/);
+  await page.waitForFunction(() => performance.getEntriesByName('map-interactive').length > 0);
+  await openWhatIf(page);
+});
+
 test('keyboard: skip link to a prediction', async ({ page }) => {
   await page.goto('/');
   await page.waitForSelector('#c1');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to the map' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.maplibregl-canvas')).toBeFocused();
+  await expect(page).toHaveURL(/\/map$/);
+  await page.waitForFunction(() => performance.getEntriesByName('map-interactive').length > 0);
+  const canvas = page.locator('.maplibregl-canvas');
+  for (let i = 0; i < 5 && !(await canvas.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(canvas).toBeFocused();
   for (let i = 0; i < 4; i++) await page.keyboard.press('='); // zoomed in, the crosshair rarely sits on a dot
   await page.waitForTimeout(1500);
   const what = page.getByText('80% interval');

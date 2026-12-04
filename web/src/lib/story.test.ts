@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHAPTERS, chapterIndex, renderText, type Story } from './story';
+import { CHAPTERS, renderText, type Story } from './story';
 
 const band = (n: number, d: number) => ({ samples: n, detection_share: d, median: 1.5 });
 const fixture: Story = {
@@ -39,9 +39,7 @@ describe('story chapters', () => {
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('10% detected in 2010, 33% in 2025');
     expect(renderText(CHAPTERS[5]!, { ...fixture, guards: { ...fixture.guards, detection_rising: false } })).toContain('went from 10% in 2010 to 33% in 2025');
   });
-  it('uses the server last full year and parses hashes', () => {
+  it('uses the server last full year', () => {
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('33% in 2025');
-    expect(chapterIndex('#c3')).toBe(2);
-    expect(chapterIndex('#map')).toBe(-1);
   });
 });

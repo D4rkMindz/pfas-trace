@@ -1,0 +1,185 @@
+\begin{thebibliography}{22}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Cordner et~al.(2024)Cordner, Brown, Cousins, Scheringer, Martinon,
+  et~al.]{cordner2024europe}
+Alissa Cordner, Phil Brown, Ian~T. Cousins, Martin Scheringer, Luc Martinon,
+  et~al.
+\newblock {PFAS} contamination in {Europe}: Generating knowledge and mapping
+  known and likely contamination with ``expert-reviewed'' journalism.
+\newblock \emph{Environmental Science \& Technology}, 58\penalty0
+  (15):\penalty0 6616--6627, 2024.
+\newblock \doi{10.1021/acs.est.3c09746}.
+
+\bibitem[Efron(1979)]{efron1979bootstrap}
+Bradley Efron.
+\newblock Bootstrap methods: Another look at the jackknife.
+\newblock \emph{The Annals of Statistics}, 7\penalty0 (1):\penalty0 1--26,
+  1979.
+
+\bibitem[{European Parliament and Council of the European
+  Union}(2020)]{eu2020dwd}
+{European Parliament and Council of the European Union}.
+\newblock Directive ({EU}) 2020/2184 on the quality of water intended for human
+  consumption (recast).
+\newblock Official Journal of the European Union, L 435, 2020.
+\newblock PFAS parametric values (Sum of PFAS 100~ng/l, PFAS Total 500~ng/l)
+  apply from 12 January 2026.
+
+\bibitem[Gorishniy et~al.(2021)Gorishniy, Rubachev, Khrulkov, and
+  Babenko]{gorishniy2021revisiting}
+Yury Gorishniy, Ivan Rubachev, Valentin Khrulkov, and Artem Babenko.
+\newblock Revisiting deep learning models for tabular data.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~34, 2021.
+
+\bibitem[Grinsztajn et~al.(2022)Grinsztajn, Oyallon, and
+  Varoquaux]{grinsztajn2022trees}
+L{\'e}o Grinsztajn, Edouard Oyallon, and Ga{\"e}l Varoquaux.
+\newblock Why do tree-based models still outperform deep learning on typical
+  tabular data?
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS),
+  Datasets and Benchmarks Track}, 2022.
+
+\bibitem[Hu et~al.(2016)Hu, Andrews, Lindstrom, Bruton, Schaider, Grandjean,
+  Lohmann, Carignan, Blum, Balan, Higgins, and Sunderland]{hu2016drinking}
+Xindi~C. Hu, David~Q. Andrews, Andrew~B. Lindstrom, Thomas~A. Bruton, Laurel~A.
+  Schaider, Philippe Grandjean, Rainer Lohmann, Courtney~C. Carignan, Arlene
+  Blum, Simona~A. Balan, Christopher~P. Higgins, and Elsie~M. Sunderland.
+\newblock Detection of poly- and perfluoroalkyl substances ({PFASs}) in {U.S.}
+  drinking water linked to industrial sites, military fire training areas, and
+  wastewater treatment plants.
+\newblock \emph{Environmental Science \& Technology Letters}, 3\penalty0
+  (10):\penalty0 344--350, 2016.
+\newblock \doi{10.1021/acs.estlett.6b00260}.
+
+\bibitem[Hu et~al.(2021)]{hu2021wells}
+Xindi~C. Hu et~al.
+\newblock A statistical approach for identifying private wells susceptible to
+  perfluoroalkyl substances ({PFAS}) contamination.
+\newblock \emph{Environmental Science \& Technology Letters}, 2021.
+\newblock \doi{10.1021/acs.estlett.1c00264}.
+
+\bibitem[Ke et~al.(2017)Ke, Meng, Finley, Wang, Chen, Ma, Ye, and
+  Liu]{ke2017lightgbm}
+Guolin Ke, Qi~Meng, Thomas Finley, Taifeng Wang, Wei Chen, Weidong Ma, Qiwei
+  Ye, and Tie-Yan Liu.
+\newblock {LightGBM}: A highly efficient gradient boosting decision tree.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~30, 2017.
+
+\bibitem[Lee et~al.(2019)Lee, Lee, Kim, Kosiorek, Choi, and Teh]{lee2019set}
+Juho Lee, Yoonho Lee, Jungtaek Kim, Adam~R. Kosiorek, Seungjin Choi, and
+  Yee~Whye Teh.
+\newblock Set transformer: A framework for attention-based
+  permutation-invariant neural networks.
+\newblock In \emph{Proceedings of the 36th International Conference on Machine
+  Learning (ICML)}, volume~97 of \emph{PMLR}, pages 3744--3753, 2019.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019adamw}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2019.
+
+\bibitem[Martinon et~al.(2026)Martinon, Guyot, Lysaniuk, Henry, Vermeersch, and
+  Labadie]{martinon2026pdh}
+Luc Martinon, Alexis Guyot, Benjamin Lysaniuk, Emmanuel Henry, St{\'e}phanie
+  Vermeersch, and Pierre Labadie.
+\newblock {PFAS} data hub: An open data portal featuring geovisualisation.
+\newblock \emph{Peer Community Journal}, 6:\penalty0 e65, 2026.
+\newblock \doi{10.24072/pcjournal.750}.
+
+\bibitem[Mullahy(1986)]{mullahy1986hurdle}
+John Mullahy.
+\newblock Specification and testing of some modified count data models.
+\newblock \emph{Journal of Econometrics}, 33\penalty0 (3):\penalty0 341--365,
+  1986.
+\newblock \doi{10.1016/0304-4076(86)90002-3}.
+
+\bibitem[Paszke et~al.(2019)Paszke, Gross, Massa, et~al.]{paszke2019pytorch}
+Adam Paszke, Sam Gross, Francisco Massa, et~al.
+\newblock {PyTorch}: An imperative style, high-performance deep learning
+  library.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~32, 2019.
+
+\bibitem[Pedregosa et~al.(2011)Pedregosa, Varoquaux, Gramfort,
+  et~al.]{pedregosa2011sklearn}
+Fabian Pedregosa, Ga{\"e}l Varoquaux, Alexandre Gramfort, et~al.
+\newblock Scikit-learn: Machine learning in {Python}.
+\newblock \emph{Journal of Machine Learning Research}, 12:\penalty0 2825--2830,
+  2011.
+
+\bibitem[{PFAS Data Hub}(2026)]{pdhdatadoc}
+{PFAS Data Hub}.
+\newblock Data processing documentation.
+\newblock \url{https://pdh.cnrs.fr/en/data_doc/}, 2026.
+\newblock CNRS Humanities \& Social Sciences, accessed 1 November 2026.
+
+\bibitem[Ploton et~al.(2020)Ploton, Mortier, R{\'e}jou-M{\'e}chain,
+  et~al.]{ploton2020spatial}
+Pierre Ploton, Fr{\'e}d{\'e}ric Mortier, Maxime R{\'e}jou-M{\'e}chain, et~al.
+\newblock Spatial validation reveals poor predictive performance of large-scale
+  ecological mapping models.
+\newblock \emph{Nature Communications}, 11:\penalty0 4540, 2020.
+\newblock \doi{10.1038/s41467-020-18321-y}.
+
+\bibitem[Roberts et~al.(2017)Roberts, Bahn, Ciuti, Boyce, Elith,
+  Guillera-Arroita, Hauenstein, Lahoz-Monfort, Schr{\"o}der, Thuiller, Warton,
+  Wintle, Hartig, and Dormann]{roberts2017cv}
+David~R. Roberts, Volker Bahn, Simone Ciuti, Mark~S. Boyce, Jane Elith,
+  Gurutzeta Guillera-Arroita, Severin Hauenstein, Jos{\'e}~J. Lahoz-Monfort,
+  Boris Schr{\"o}der, Wilfried Thuiller, David~I. Warton, Brendan~A. Wintle,
+  Florian Hartig, and Carsten~F. Dormann.
+\newblock Cross-validation strategies for data with temporal, spatial,
+  hierarchical, or phylogenetic structure.
+\newblock \emph{Ecography}, 40\penalty0 (8):\penalty0 913--929, 2017.
+\newblock \doi{10.1111/ecog.02881}.
+
+\bibitem[Salvatore et~al.(2022)Salvatore, Mok, Garrett, Poudrier, Brown,
+  Birnbaum, et~al.]{salvatore2022presumptive}
+Derrick Salvatore, Kira Mok, Kimberly~K. Garrett, Grace Poudrier, Phil Brown,
+  Linda~S. Birnbaum, et~al.
+\newblock Presumptive contamination: A new approach to {PFAS} contamination
+  based on likely sources.
+\newblock \emph{Environmental Science \& Technology Letters}, 9\penalty0
+  (11):\penalty0 983--990, 2022.
+\newblock \doi{10.1021/acs.estlett.2c00502}.
+
+\bibitem[Smith and Topin(2019)]{smith2019superconvergence}
+Leslie~N. Smith and Nicholay Topin.
+\newblock Super-convergence: Very fast training of neural networks using large
+  learning rates.
+\newblock In \emph{Artificial Intelligence and Machine Learning for
+  Multi-Domain Operations Applications}, volume 11006 of \emph{Proceedings of
+  SPIE}, 2019.
+\newblock \doi{10.1117/12.2520589}.
+
+\bibitem[Tokranov et~al.(2024)]{tokranov2024groundwater}
+Andrea~K. Tokranov et~al.
+\newblock Predictions of groundwater {PFAS} occurrence at drinking water supply
+  depths in the {United States}.
+\newblock \emph{Science}, 386\penalty0 (6723):\penalty0 748--755, 2024.
+\newblock \doi{10.1126/science.ado6638}.
+
+\bibitem[Vaswani et~al.(2017)Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez,
+  Kaiser, and Polosukhin]{vaswani2017attention}
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+  Aidan~N. Gomez, Lukasz Kaiser, and Illia Polosukhin.
+\newblock Attention is all you need.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~30, 2017.
+
+\bibitem[Zaharia et~al.(2018)Zaharia, Chen, Davidson,
+  et~al.]{zaharia2018mlflow}
+Matei Zaharia, Andrew Chen, Aaron Davidson, et~al.
+\newblock Accelerating the machine learning lifecycle with {MLflow}.
+\newblock \emph{IEEE Data Engineering Bulletin}, 41\penalty0 (4):\penalty0
+  39--45, 2018.
+
+\end{thebibliography}

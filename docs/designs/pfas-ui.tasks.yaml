@@ -1,0 +1,546 @@
+version: 1
+plan: pfas-ui
+design_doc: docs/designs/pfas-ui.md
+steps:
+  - id: P01-deps-settings
+    title: "Dependencies and settings"
+    tier: low
+    kind: mechanical
+    sections: ["§4"]
+    files:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/pfas_trace/config.py"
+      - ".env.template"
+      - "Makefile"
+      - "tests/test_config.py"
+    instructions: |
+      Implement §4.
+      - pyproject.toml dependencies: add `fastapi`, `uvicorn[standard]` and `pfas-import`, with
+        `[tool.uv.sources] pfas-import = { path = "../../ai/26H.DENG-pfas-ui", editable = true }`
+        (the local DENG worktree with D1/D2; the runbook switches it to a pinned git source once DENG
+        is pushed). Dev group: add `httpx`. Use current released versions with `>=` lower bounds like
+        the existing entries. Run `uv lock`.
+      - Makefile: add a `test` target right after `lab`:
+        `# No --env-file: tests/conftest.py isolates MLflow and DATA_DIR from .env.` then
+        `.phony: test` and `test:` running `uv run --group dev pytest -q`.
+      - config.py: add the six settings of the §4 table to `Settings` with those defaults and a one-line
+        comment each, in the style of the existing fields. GEO_DIR is a str defaulting to
+        str(PROJECT_ROOT / "web" / "public" / "geo").
+      - .env.template: add the same keys with their defaults and a comment, near FEATURE_STORAGE.
+      - Makefile `features` target: also copy "$(DENG_IMPORT_DIR)/last_facilities.parquet" to
+        data/facilities.parquet.
+      - tests/test_config.py (new): Settings() has the defaults; an environment variable overrides
+        PREDICTION_DATASET (use monkeypatch).
+    checks:
+      - "uv lock --check"
+      - "uv run --group dev pytest -q tests/test_config.py"
+      - "make test"
+
+  - id: P02-storage-repos
+    title: "Table versions, writes, facility and prediction repositories"
+    tier: mid
+    kind: feature
+    depends_on: [P01-deps-settings]
+    sections: ["§5", "§5.1"]
+    files:
+      - "src/pfas_trace/storage/*.py"
+      - "src/pfas_trace/repository/*.py"
+      - "tests/test_repository.py"
+      - "tests/test_storage.py"
+    instructions: |
+      Implement §5 and the §5.1 schema.
+      - TableStorage (storage/base.py): abstract `version(table) -> str` and `write_table(table, df)`.
+      - ParquetStorage: version = str(file mtime_ns); write_table writes `<name>.partial` then renames
+        (same pattern as BigQueryStorage._write_cache). Raise TableNotFound in version() for a missing file.
+      - BigQueryStorage: version = str(int(table.modified.timestamp()*1000)); write_table runs
+        `client.load_table_from_dataframe(df, table_id, job_config=LoadJobConfig(write_disposition=
+        "WRITE_TRUNCATE"))` and waits for the job. The dataset is already per instance; make
+        `get_storage(backend, dataset=None)` (storage/factory.py) pass a dataset override to
+        BigQueryStorage and ignore it for parquet.
+      - repository/: `FacilityRepository` (table `pfas_facilities`, method `facilities()`), and
+        `PredictionRepository` (table `pfas_predictions`, `predictions()` and `write(df)` which checks
+        the §5.1 columns are present and raises MissingColumns otherwise). Both get `from_settings()`
+        like FacilityTokenRepository; PredictionRepository.from_settings uses
+        Settings.PREDICTION_DATASET. Export them in repository/__init__.py.
+      - Tests: parquet storage round trip, version changes after a write, missing table errors,
+        BigQueryStorage.version and write_table with a fake client object (no network, no google auth),
+        both repositories on parquet in tmp_path (the conftest sets DATA_DIR).
+    checks:
+      - "make test"
+
+  - id: P03-serving
+    title: "Champion loading and family-aware inputs"
+    tier: mid
+    kind: feature
+    risk: high
+    depends_on: [P02-storage-repos]
+    sections: ["§6", "§6.1", "§6.2", "§6.3"]
+    files:
+      - "src/pfas_trace/model/serving.py"
+      - "src/pfas_trace/model/__init__.py"
+      - "tests/test_serving.py"
+      - "tests/helpers.py"
+    instructions: |
+      Implement §6.1 to §6.3 in src/pfas_trace/model/serving.py.
+      Read first: notebooks/training/0[1-5]_*.ipynb (the to_split / with_* functions show the exact
+      input order per family), src/pfas_trace/model/preprocessing.py, training.py (`_log_preprocessors`,
+      `_log_model`, `_predictions_frame`), analysis.py (`model_outputs`), transformer.py (`cls_attention`).
+      - `class UnsupportedChampion(Exception)`.
+      - `@dataclass class Champion`: fields name, alias, version (str), run_id, run_name, family, model,
+        preprocessors (dict name -> object), residuals (DataFrame: matrix, residual).
+        `Champion.load(name, alias, client=None)`: MlflowClient().get_model_version_by_alias; download
+        `preprocessing/*.joblib` with mlflow.artifacts.download_artifacts and joblib.load them; load
+        `evaluation/test_predictions.parquet`; load the model with mlflow.pytorch.load_model (map to CPU)
+        or mlflow.sklearn.load_model depending on the model flavor. Detect the family from the
+        preprocessor names per the §6.2 table; any other combination raises UnsupportedChampion.
+      - `Champion.build_inputs(frame, tokens) -> np.ndarray` (float32) per §6.2. `frame` has the
+        pfas_features columns; feature columns are FeatureRepository.feature_columns() semantics
+        (implement as: columns ending in `_distance_min` or containing `_count_`, in frame order).
+      - `Champion.predict(frame, tokens) -> pd.DataFrame` per §6.3 (index = frame.index). For torch
+        models use analysis.model_outputs on CPU. `attention` column only for families whose model
+        output has `cls_attention`, as Python lists.
+      - Export Champion and UnsupportedChampion in model/__init__.py.
+      - tests/helpers.py: small fake pfas_features frame (60 rows, 3 locations x 2 matrices x years
+        2018-2022, 2 source groups) and matching tokens; a helper that trains and logs one tiny model
+        per family into the sqlite MLflow of conftest.py with fit_and_log (max_epochs=1), registers it
+        under a unique name and sets alias `champion`.
+      - tests/test_serving.py: per family, Champion.load works, predict on the logged test rows
+        equals test_predictions.parquet y_pred within 1e-4; low <= value <= high; family detection;
+        a sklearn model with a `matrix` input raises UnsupportedChampion.
+    checks:
+      - "uv run --group dev pytest -q tests/test_serving.py"
+      - "make test"
+
+  - id: P04-predictor-cli
+    title: "Batch predictor, serving-check and CLI"
+    tier: mid
+    kind: feature
+    depends_on: [P03-serving]
+    sections: ["§7", "§6.4", "§5.1"]
+    files:
+      - "src/pfas_trace/predict.py"
+      - "src/pfas_trace/__init__.py"
+      - "tests/test_predict.py"
+    instructions: |
+      Implement §7 and §6.4.
+      - predict.py: `score_all(features, tokens, champion, features_version) -> DataFrame` with the §5.1
+        columns (one row per unique location_id, matrix, year; year as int). `run_once(...)` reads the
+        three tables through the repositories, scores, writes PredictionRepository. `watch(poll_seconds)`
+        loops per §7, catching and logging every exception of a round (never writing partial output).
+      - `serving_check(run_id) -> float`: rebuild inputs for the run's logged test rows from the current
+        feature table (join on name, date, lat, lon, matrix) and return the max abs difference to y_pred.
+        Print it and exit 1 when >= 1e-4.
+      - __init__.py `main()`: argparse with subcommands `predict [--watch]`, `serving-check RUN_ID`,
+        `api [--host 0.0.0.0] [--port 8000]` (api imports uvicorn lazily and runs
+        `pfas_trace.api.app:app`; the module arrives in P07, so only wire the import). Keep
+        setup_logging.
+      - tests/test_predict.py with tests/helpers.py fakes: score_all row count and columns, watch skips
+        when versions match (call one round function directly, do not sleep), a failing round leaves
+        the previous table untouched, serving_check returns < 1e-4 on a helper-trained run.
+    checks:
+      - "uv run --group dev pytest -q tests/test_predict.py"
+      - "uv run pfas-trace --help"
+      - "make test"
+
+  - id: P05-snapshot
+    title: "API snapshot and fixture generator"
+    tier: mid
+    kind: feature
+    risk: high
+    depends_on: [P04-predictor-cli]
+    sections: ["§8.1", "§11"]
+    files:
+      - "src/pfas_trace/api/__init__.py"
+      - "src/pfas_trace/api/snapshot.py"
+      - "tests/api/__init__.py"
+      - "tests/api/test_snapshot.py"
+      - "tests/fixtures/__init__.py"
+      - "tests/fixtures/make_snapshot.py"
+    instructions: |
+      Implement §8.1.
+      - tests/fixtures/make_snapshot.py: `make_fixture(root: Path, n_locations=2000, n_samples=40000,
+        n_facilities=300, seed=0) -> Path` writes into root/data the parquet tables features.parquet,
+        facility_tokens.parquet, facilities.parquet, predictions.parquet (schemas: §3.2, §5.1 and the
+        DENG docs in docs/designs/pfas-ui.md), root/geo/departements.geojson with 4 rectangular
+        "départements" covering the mainland box (codes "01".."04"), and a tiny helper-trained champion
+        in a sqlite MLflow at root/mlflow.db. Matrices: Surface water, Groundwater, Drinking water,
+        Sediment. ~70% zero pfas_sum. Usable as `python -m tests.fixtures.make_snapshot <root>`.
+        Use pfas_import.domain.features.FacilityIndex to compute features and tokens so they are
+        consistent.
+      - snapshot.py: frozen dataclass `Snapshot` with the three frames, dictionaries, champion,
+        FacilityIndex, versions dict, etag, and the gzip-encoded Arrow IPC stream bytes per frame
+        (pyarrow.ipc.new_stream; dtypes exactly as §8.1). `build_snapshot(repos, geo_dir, champion_loader)`.
+        Département assignment: matplotlib.path.Path.contains_points per polygon (MultiPolygon aware).
+      - `SnapshotStore`: `current` (None until ready), `async start()` builds in a thread
+        (asyncio.to_thread) then polls every SNAPSHOT_POLL_SECONDS; rebuild only when any version or the
+        champion version changed; keep the old snapshot on failure and log it.
+      - Tests on the fixture: dtypes and sort order, dept index 255 for a point outside, ETag changes
+        when a table is rewritten, a failing rebuild keeps the previous snapshot, store reports not
+        ready before the first build.
+    checks:
+      - "uv run --group dev pytest -q tests/api/test_snapshot.py"
+      - "make test"
+
+  - id: P06-story
+    title: "Story statistics"
+    tier: mid
+    kind: feature
+    depends_on: [P05-snapshot]
+    sections: ["§8.3", "§1"]
+    files:
+      - "src/pfas_trace/api/story.py"
+      - "tests/api/test_story.py"
+    instructions: |
+      Implement §8.3 as pure functions of a Snapshot (or of its frames), returning a JSON-serialisable
+      dict with exactly the keys of the §8.3 table. Water matrices = those whose unit is ng/l. Level
+      rules from §1. Detection = pfas_sum > 0. The distance band uses min(producer_distance_min,
+      user_distance_min). `last_full_year` = the latest year with at least 50% of the median per-year
+      sample count. `model` values come from the champion run's metrics (test r2 and rmse) and the
+      residuals. Each key gets a test with hand-computed values on a 20-row frame built in the test;
+      cover both outcomes of each guard and a département with no samples.
+    checks:
+      - "uv run --group dev pytest -q tests/api/test_story.py"
+
+  - id: P07-api-app
+    title: "FastAPI app"
+    tier: mid
+    kind: feature
+    depends_on: [P06-story]
+    sections: ["§8.2", "§8.4"]
+    files:
+      - "src/pfas_trace/api/app.py"
+      - "src/pfas_trace/api/__init__.py"
+      - "tests/api/test_app.py"
+    instructions: |
+      Implement §8.2 and §8.4 in api/app.py (`app = FastAPI(...)`, lifespan starts the SnapshotStore;
+      `create_app(store)` factory for tests). Every endpoint returns 503 {"status":"starting"} until the
+      snapshot is ready (health returns 200 with status starting). ETag + If-None-Match → 304 on every
+      GET. Arrow endpoints return the precomputed gzip bytes with the §8.2 headers. Query validation
+      with FastAPI Query and explicit 422 bodies {"error": "outside" | "matrix" | "year"}. /api/predict
+      runs FacilityIndex + Champion.predict via starlette.concurrency.run_in_threadpool, with a
+      functools.lru_cache-style 512-entry cache keyed per §8.4 that is cleared when the snapshot changes.
+      No endpoint writes. Tests (TestClient on the P05 fixture): every endpoint's shape, 304 path,
+      gzip header, 404s, the three 422s, 503 before ready, and p95 of 50 random in-France predict calls
+      < 300 ms (measure after one warm-up call).
+    checks:
+      - "uv run --group dev pytest -q tests/api/test_app.py"
+      - "make test"
+
+  - id: P08-geo-assets
+    title: "Geo assets: départements, communes, glyphs"
+    tier: low
+    kind: shell
+    sections: ["§10.1", "§13"]
+    files:
+      - "scripts/geo.py"
+      - "web/public/geo/**"
+      - "web/public/glyphs/**"
+      - "Makefile"
+    instructions: |
+      Write scripts/geo.py (stdlib + requests only) with two modes:
+      - `uv run python scripts/geo.py` downloads
+        https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements-version-simplifiee.geojson,
+        keeps the 96 mainland départements (codes 01-95 without 97x, plus 2A and 2B; drop nothing else),
+        keeps properties `code` and `nom`, rounds coordinates to 4 decimals, writes
+        web/public/geo/departements.geojson. Then downloads
+        https://geo.api.gouv.fr/communes?fields=nom,code,centre,codeDepartement&format=json, keeps
+        mainland départements, writes web/public/geo/communes.json as [[nom, lon, lat, dep], ...]
+        (coords 4 decimals). Then downloads the Protomaps glyph PBFs for the font stacks
+        "Noto Sans Regular" and "Noto Sans Medium", ranges 0-255 through 1024-1279 only, from
+        https://protomaps.github.io/basemaps-assets/fonts/<stack>/<range>.pbf into
+        web/public/glyphs/<stack>/<range>.pbf. Also write web/public/geo/SOURCES.md naming each source
+        and its licence (Licence Ouverte / Etalab, OFL for Noto).
+      - `--verify`: exits non-zero unless there are 96 départements, more than 34000 communes, and
+        every glyph file exists and is non-empty.
+      Makefile: targets `geo` (runs the script) and `glyphs` (alias of geo). Commit the outputs.
+    checks:
+      - "uv run python scripts/geo.py --verify"
+
+  - id: P09-web-scaffold
+    title: "Web app scaffold"
+    tier: mid
+    kind: feature
+    depends_on: [P07-api-app, P08-geo-assets]
+    sections: ["§10.1", "§10.2"]
+    files:
+      - "web/package.json"
+      - "web/pnpm-lock.yaml"
+      - "web/index.html"
+      - "web/vite.config.ts"
+      - "web/tsconfig*.json"
+      - "web/svelte.config.js"
+      - "web/vitest.config.ts"
+      - "web/src/**"
+      - "web/.gitignore"
+      - "Makefile"
+      - ".gitignore"
+    instructions: |
+      Scaffold §10.1 with pnpm: Vite + Svelte 5 + TypeScript strict. Pin exact versions (no ^ or ~)
+      of the dependencies listed in §10.1, using current stable releases. package.json scripts:
+      `dev`, `build`, `preview`, `check` (svelte-check --fail-on-warnings), `test` (vitest).
+      vite.config.ts: dev proxy `/api` -> http://localhost:8000; serve `/tiles/*` from
+      `../appdata/tiles` in dev (a tiny Vite plugin that supports HTTP Range requests); manualChunks put
+      maplibre-gl and all @deck.gl packages into a `map` chunk.
+      src/lib/api.ts: typed fetchers for /api/meta, /api/story, /api/places/{id}, /api/predict and the
+      three Arrow endpoints (apache-arrow tableFromIPC; return plain typed arrays per column), with
+      ETag revalidation (If-None-Match, keep the previous result on 304) and an AbortSignal parameter.
+      App.svelte: full-viewport map container placeholder and a status line from /api/health. No styling
+      beyond a reset (P10 owns the look). Unit test for api.ts decoding using an Arrow table built in
+      the test. Makefile: `web-dev` target. Root .gitignore: web/node_modules, web/dist, appdata/.
+    checks:
+      - "pnpm -C web install --frozen-lockfile"
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P10-world-foundations
+    title: "Design tokens, type, legend, lower third, year ruler"
+    tier: mid
+    kind: feature
+    depends_on: [P09-web-scaffold]
+    sections: ["§9", "§1"]
+    files:
+      - "web/src/styles/**"
+      - "web/public/fonts/**"
+      - "web/src/ui/Legend.svelte"
+      - "web/src/ui/LowerThird.svelte"
+      - "web/src/ui/YearRuler.svelte"
+      - "web/src/lib/levels.ts"
+      - "web/src/lib/spring.ts"
+      - "web/src/lib/format.ts"
+      - "web/src/lib/*.test.ts"
+      - "web/src/main.ts"
+      - "web/src/App.svelte"
+    instructions: |
+      Read PRODUCT.md and .impeccable/surfaces/web-src-app-svelte.md, then load the `impeccable` skill
+      and read its reference/craft-floor.md before writing any UI. Never copy the direction contract
+      text into source, comments or the bundle.
+      - styles/tokens.css: colour, type, spacing, radius, motion tokens as custom properties on :root.
+        The four level colours (vigilance green, yellow, orange, red) must have strictly decreasing
+        OKLCH lightness from level 1 to 4 and each reach 3:1 contrast against the land colour.
+      - Pick a workhorse UI sans and a caption face per craft-floor.md (not from its banned list),
+        self-host woff2 subsets in web/public/fonts with font-display: swap and a licence file.
+      - levels.ts: thresholds from /api/meta, `levelOf(value, unitGroup, thresholds)`, labels 1-4.
+      - format.ts: thin-space thousands, percentages as whole numbers, ng/l and ng/kg with tabular figures.
+      - spring.ts: one shared spring (critically damped) used by every animated number.
+      - Legend (4 swatches + numbers + info button with the §9.1 footnote), LowerThird (dark slate
+        broadcast bar), YearRuler (every year first..last, brushable range, keyboard operable).
+      - Unit tests: level boundaries (0, just above 0, 99.9, 100, 500, 500.1), lightness order and
+        contrast of the ramp, format cases.
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P11-map-core
+    title: "Basemap, deck.gl layers and filter worker"
+    tier: mid
+    kind: feature
+    risk: high
+    depends_on: [P10-world-foundations]
+    sections: ["§10.2", "§9"]
+    files:
+      - "web/src/map/**"
+      - "web/src/workers/**"
+      - "web/src/lib/api.ts"
+      - "web/src/lib/*.test.ts"
+      - "web/src/App.svelte"
+    instructions: |
+      Implement §10.2 under the §9 world (load `impeccable`, read craft-floor.md first).
+      - map/style.ts: MapLibre style from @protomaps/basemaps layers for source "protomaps"
+        (`pmtiles:///tiles/france.pmtiles`), recoloured to the tokens: pale sea-grey water, lighter
+        land, faint rivers, muted roads only from zoom 9, labels from the self-hosted glyphs
+        (`/glyphs/{fontstack}/{range}.pbf`). Max bounds around mainland France plus 1 degree.
+      - Map.svelte: register the pmtiles protocol, create the map, add a deck.gl MapboxOverlay with
+        interleaved: true.
+      - map/layers.ts: factories for the département GeoJsonLayer (fill by level, 1 px white lines),
+        the locations ScatterplotLayer with binary attributes (getPosition/getFillColor from typed
+        arrays, DataFilterExtension for hide-only filters), facilities (ScatterplotLayer or IconLayer
+        with slate pictograms by class), distance bands (5/25/50 km rings), and the pending ring.
+      - workers/filter.ts: receives the samples columns once (transferables), then answers filter
+        messages {matrices, yearFrom, yearTo, colourMode} with Float32/Uint8 arrays per location (latest
+        sample in filter, its level, the colour-mode value). Unit test on 40,000 synthetic samples:
+        correct latest-per-location and runtime < 30 ms.
+      - App.svelte: load meta, story, locations first, then samples and facilities in the background;
+        render départements and location dots.
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P12-story
+    title: "Story chapters"
+    tier: mid
+    kind: feature
+    depends_on: [P11-map-core]
+    sections: ["§9.1", "§10.3"]
+    files:
+      - "web/src/lib/story.ts"
+      - "web/src/lib/story.test.ts"
+      - "web/src/ui/Story*.svelte"
+      - "web/src/ui/SkipLink.svelte"
+      - "web/src/App.svelte"
+    instructions: |
+      Implement §9.1 and §10.3. Load the `impeccable` skill (craft-floor.md) and the `stop-slop` skill.
+      Use the §9.1 copy as written; you may tighten it with stop-slop but never add claims or numbers
+      that /api/story does not supply. story.ts holds one config object per chapter: id, copy template,
+      guard key, map state (camera, layers, colour mode, filter). Render templates with the format.ts
+      helpers; numbers animate through spring.ts. IntersectionObserver drives the active chapter; flyTo
+      for camera moves, a jump when prefers-reduced-motion matches. Prefetch the next chapter's state.
+      Hash routing #c1..#c9 and #map; a localStorage flag (try/catch) marks the chapter a returning
+      visitor left. SkipLink is the first focusable element. Each chapter has a visually hidden text
+      equivalent of its figure. Tests: every template renders with fixture values and both guard
+      outcomes; no rendered string contains an em dash or "undefined"/"NaN".
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P13-free-map
+    title: "Free map controls and search"
+    tier: mid
+    kind: feature
+    depends_on: [P12-story]
+    sections: ["§10.4"]
+    files:
+      - "web/src/ui/Controls*.svelte"
+      - "web/src/ui/Search.svelte"
+      - "web/src/lib/search.ts"
+      - "web/src/lib/search.test.ts"
+      - "web/src/map/layers.ts"
+      - "web/src/App.svelte"
+    instructions: |
+      Implement the §10.4 controls (impeccable craft-floor.md first): matrix switch grouped by unit
+      group (water default), year range on YearRuler, facility class toggles, colour mode
+      measured/predicted/error with a diverging legend for error, commune search (lazy-load
+      /geo/communes.json on first focus, accent- and case-insensitive prefix match, top 8 results,
+      arrow keys + Enter, fly to the commune). Filters go to the worker; hide-only toggles use the GPU
+      filter. Tests for search.ts matching (accents, prefixes, ordering by population-free alphabetical
+      tie-break).
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P14-inspector-whatif
+    title: "Inspector and what-if card"
+    tier: mid
+    kind: feature
+    depends_on: [P13-free-map]
+    sections: ["§10.4", "§8.4", "§9"]
+    files:
+      - "web/src/ui/Inspector.svelte"
+      - "web/src/ui/WhatIf.svelte"
+      - "web/src/ui/PlaceRecord.svelte"
+      - "web/src/map/layers.ts"
+      - "web/src/App.svelte"
+      - "web/src/lib/*.test.ts"
+    instructions: |
+      Implement the §10.4 click behaviour (impeccable craft-floor.md first). Clicking a dot opens the
+      Inspector from /api/places/{id}; it unfolds from the dot's screen position in one motion and folds
+      back into it (FLIP transform, reduced-motion: no transform). PlaceRecord renders the label grid
+      (place, matrix, value + unit, date) used by both cards. Clicking elsewhere inside France shows the
+      pending ring immediately, calls /api/predict with the selected matrix and latest year, aborts a
+      previous in-flight request, then shows level, value, 80% interval, detection probability, the 5
+      nearest facilities and attention bars when present. 422 outside → "Pick a point inside mainland
+      France." Network errors show what failed and a Retry button. Escape closes. Unit tests for the
+      response-to-view-model mapping including the outside and error cases.
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P15-mobile-keyboard
+    title: "Mobile sheets and keyboard map"
+    tier: mid
+    kind: feature
+    depends_on: [P14-inspector-whatif]
+    sections: ["§10.5", "§1", "§13"]
+    files:
+      - "web/src/**"
+    instructions: |
+      Implement §10.5 and the P15 keyboard rules of §13 (impeccable craft-floor.md first). Below 720 px:
+      bottom sheets for the lower third, controls, inspector and what-if; touch targets >= 44 px. A
+      visible crosshair appears when the map has keyboard focus; arrows pan, +/- zoom, Enter acts on the
+      crosshair point as a click, Escape closes cards. Focus returns to the opener when a card closes.
+      Add unit tests for any new pure logic.
+    checks:
+      - "pnpm -C web check"
+      - "pnpm -C web test --run"
+      - "pnpm -C web build"
+
+  - id: P16-e2e-budgets
+    title: "End-to-end, performance and accessibility checks"
+    tier: mid
+    kind: tests
+    depends_on: [P15-mobile-keyboard]
+    sections: ["§11"]
+    files:
+      - "web/tests/e2e/**"
+      - "web/playwright.config.ts"
+      - "web/scripts/size.mjs"
+      - "web/package.json"
+      - "web/pnpm-lock.yaml"
+      - "tests/fixtures/serve_fixture.py"
+      - "Makefile"
+    instructions: |
+      Implement every row of the §11 table.
+      - tests/fixtures/serve_fixture.py: builds the P05 fixture in a temp dir, points the settings at it
+        (FEATURE_STORAGE=parquet, DATA_DIR, GEO_DIR, MLFLOW_TRACKING_URI sqlite) and serves
+        pfas_trace.api.app on 127.0.0.1:8765.
+      - playwright.config.ts: webServer entries for serve_fixture.py and `vite preview` (proxy /api to
+        8765; serve a tiny generated PMTiles or stub the /tiles route with an empty style source so
+        the test never needs the real tiles). Chromium only.
+      - Specs: cold load to "map interactive" mark < 1.5 s under CDP throttling (50 Mbit/s, 20 ms);
+        filter change marks; rAF fps during a scripted 3 s pan >= 55 median; inspector open < 100 ms;
+        axe (wcag2a, wcag2aa, wcag21aa, wcag22aa) with 0 violations on the story, free map, inspector,
+        what-if; keyboard path from skip link to a prediction.
+      - scripts/size.mjs: fails when gzip size of all JS except the map chunk exceeds 150 kB.
+      - Makefile `ui-check`: pnpm check, test --run, build, size, playwright test.
+    checks:
+      - "make ui-check"
+
+  - id: P17-containers
+    title: "Docker images and compose stack"
+    tier: low
+    kind: mechanical
+    depends_on: [P16-e2e-budgets]
+    sections: ["§12.1"]
+    files:
+      - "docker/api/**"
+      - "docker/web/**"
+      - "docker-compose.app.yml"
+      - "Makefile"
+      - ".dockerignore"
+      - ".gitignore"
+    instructions: |
+      Implement §12.1 exactly. The api image installs CPU-only torch (uv index
+      https://download.pytorch.org/whl/cpu for torch). `make app-up`: when OP_SERVICE_ACCOUNT_TOKEN is
+      set, `op read --force --out-file $(APPDATA)/gcp-reader.json "op://srv67/pfas-gcp-reader/credential"`
+      and the same for pfas-gcp-predictor, then `docker compose -f docker-compose.app.yml up -d --build`.
+      APPDATA defaults to ./appdata. Compose sets GOOGLE_APPLICATION_CREDENTIALS to the mounted key per
+      service only when the file exists (use an env file written by app-up). The `edge` network is
+      external on srv67 and optional locally (compose profile or override file; document which).
+      `make tiles`: `pmtiles extract` per §12.1 (requires the pmtiles CLI; print install hint if
+      missing). `make predict`: `uv run --env-file .env pfas-trace predict`.
+    checks:
+      - "docker compose -f docker-compose.app.yml config -q"
+      - "docker build -q -f docker/web/Dockerfile . >/dev/null"
+      - "docker build -q -f docker/api/Dockerfile . >/dev/null"
+
+  - id: P18-docs
+    title: "README"
+    tier: low
+    kind: docs
+    depends_on: [P17-containers]
+    files:
+      - "README.md"
+    instructions: |
+      Load the `stop-slop` skill. Add a "UI" section to README.md after "Training notebooks": what the
+      UI is (two sentences), local dev (`make features`, `make geo`, `make tiles`, `uv run pfas-trace api`,
+      `make web-dev`), the stack (`make app-up`, `make app-down`, `make predict`), `make ui-check`, and a
+      link to docs/designs/pfas-ui.md §14 for the prod runbook. Match the README's existing tone.
+    checks:
+      - "grep -q 'make app-up' README.md"
+      - "grep -q 'make ui-check' README.md"

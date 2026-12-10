@@ -1,16 +1,7 @@
 # One image for `api` (uvicorn) and `predictor` (pfas-trace predict --watch); compose sets the command.
-#
-# pyproject.toml points pfas-import at the sibling checkout ../../ai/26H.DENG-pfas-ui, outside the build
-# context. Pass it as a named context and it is copied to /ai/26H.DENG-pfas-ui, where uv expects it from
-# WORKDIR /srv/pfas:
-#   docker build --build-context deng=../../ai/26H.DENG-pfas-ui -f docker/api/Dockerfile .
-# TODO before deploy: pfas-import becomes a pinned git source (plan P1); then drop the deng context.
-FROM scratch AS deng
-
+# pfas-import comes from its GitHub archive at the commit pyproject.toml pins.
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
 ENV UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH
-COPY --from=deng /pyproject.toml /README.md /ai/26H.DENG-pfas-ui/
-COPY --from=deng /src /ai/26H.DENG-pfas-ui/src
 WORKDIR /srv/pfas
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src

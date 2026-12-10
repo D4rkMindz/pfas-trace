@@ -1,14 +1,11 @@
 # Stack: api + predictor (one image) and web (nginx).
 # web runs as `web-local` (publishes 127.0.0.1:8080) by default, or as `web-edge` (container pfas-web on
 # the external network `edge`, srv67) -- `make app-up` picks the profile: edge when OP_SERVICE_ACCOUNT_TOKEN is set.
-# DENG source: additional build context until pfas-import is a pinned git source (see docker/api/Dockerfile).
 x-api: &api
   image: pfas-trace-api
   build:
     context: .
     dockerfile: docker/api/Dockerfile
-    additional_contexts:
-      deng: ${DENG_SRC:-../../ai/26H.DENG-pfas-ui}
   environment: &env
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
     FEATURE_STORAGE: ${FEATURE_STORAGE:-bigquery}

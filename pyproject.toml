@@ -45,7 +45,8 @@ dev = [
 ]
 
 [tool.uv.sources]
-pfas-import = { path = "../../ai/26H.DENG-pfas-ui", editable = true }
+# hslu-pfas-import, pinned to a pushed commit (archive: no git needed in the image). Bump the hash to update.
+pfas-import = { url = "https://github.com/D4rkMindz/hslu-pfas-import/archive/0e374c851990125859a28d0d9833a9e4324afd1a.tar.gz" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

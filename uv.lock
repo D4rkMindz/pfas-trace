@@ -2763,7 +2763,7 @@ wheels = [
 [[package]]
 name = "pfas-import"
 version = "0.1.0"
-source = { editable = "../../ai/26H.DENG-pfas-ui" }
+source = { url = "https://github.com/D4rkMindz/hslu-pfas-import/archive/0e374c851990125859a28d0d9833a9e4324afd1a.tar.gz" }
 dependencies = [
     { name = "google-cloud-bigquery" },
     { name = "kestra" },
@@ -2776,6 +2776,7 @@ dependencies = [
     { name = "s3fs" },
     { name = "scikit-learn" },
 ]
+sdist = { hash = "sha256:de5d1c3b2594f5e685deb3dc0e5b482a74b0f8cbcf21c8b68e03037ca26b4a60" }
 
 [package.metadata]
 requires-dist = [
@@ -2789,15 +2790,6 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "s3fs", specifier = ">=2026.9.0" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "duckdb", specifier = ">=2.0.0" },
-    { name = "ipykernel", specifier = ">=7.3.0" },
-    { name = "jupyterlab", specifier = ">=4.6.4" },
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.17.1" },
 ]
 
 [[package]]
@@ -2844,7 +2836,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "mlflow", specifier = ">=3.17.1" },
     { name = "pandas", specifier = ">=3.0.6" },
-    { name = "pfas-import", editable = "../../ai/26H.DENG-pfas-ui" },
+    { name = "pfas-import", url = "https://github.com/D4rkMindz/hslu-pfas-import/archive/0e374c851990125859a28d0d9833a9e4324afd1a.tar.gz" },
     { name = "plotly", specifier = ">=7.1.0" },
     { name = "pyarrow", specifier = ">=25.0.1" },
     { name = "pydantic-settings", specifier = ">=2.15.0" },

@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 import torch
 
-from pfas_trace.model.analysis import attention_share, model_outputs, permutation_importance
+from pfas_trace.model.analysis import attention_share, model_outputs, paired_station_bootstrap, permutation_importance
 from pfas_trace.model.cnn import OptimizedCNN, RegressionCNN
 
 
@@ -159,3 +159,27 @@ def test_attention_share_excludes_masked_tokens_even_with_high_attention():
     result = attention_share(attention, labels, mask)
     assert "d" not in result.index
     assert result.index[0] == "b"
+
+
+# --- paired_station_bootstrap -----------------------------------------------------------------------
+
+STATIONS = np.repeat(["a", "b", "c", "d"], [1, 2, 3, 4])
+
+
+def test_paired_station_bootstrap_of_a_constant_improvement():
+    y = np.arange(10.0)
+    result = paired_station_bootstrap(y, y, y + 1.0, STATIONS, n_boot=50)
+    assert list(result.columns) == ["rmse", "mae"] and len(result) == 50
+    np.testing.assert_allclose(result["rmse"], -1.0)  # every resample: RMSE 0 against RMSE 1
+    np.testing.assert_allclose(result["mae"], -1.0)
+
+
+def test_paired_station_bootstrap_resamples_whole_stations():
+    y = np.zeros(10)
+    # The prediction misses only at station "d" (4 rows), the reference nowhere.
+    prediction = np.where(STATIONS == "d", 2.0, 0.0)
+    result = paired_station_bootstrap(y, prediction, y, STATIONS, n_boot=200, seed=1)
+    # A resample holds 0..4 copies of "d" among 4 stations, so MAE = 2 * rows of d / rows; never a partial station.
+    shares = result["mae"] / 2.0
+    assert ((shares >= 0) & (shares <= 1)).all() and (shares == 0).any() and (shares > 0.5).any()
+    np.testing.assert_allclose(result["rmse"], np.sqrt(4.0 * shares))

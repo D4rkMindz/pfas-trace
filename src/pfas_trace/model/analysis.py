@@ -67,6 +67,41 @@ def permutation_importance(
     return pd.DataFrame(rows).sort_values("rmse_increase", ascending=False).reset_index(drop=True)
 
 
+def paired_station_bootstrap(
+    y: np.ndarray,
+    prediction: np.ndarray,
+    reference: np.ndarray,
+    stations: np.ndarray,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """RMSE and MAE of `prediction` minus those of `reference`, on `n_boot` resamples of whole stations.
+
+    Both models are scored on the same resampled rows (paired), so the spread is the uncertainty of their
+    difference. Stations are the sampling unit, as in `docs/report/analysis.py`. Returns one row per
+    resample with the columns `rmse` and `mae`; negative values mean `prediction` is better.
+    """
+    codes, uniques = pd.factorize(pd.Series(stations))
+    n_stations = len(uniques)
+
+    def per_station(values: np.ndarray) -> np.ndarray:
+        return np.bincount(codes, weights=values, minlength=n_stations)
+
+    rows = per_station(np.ones(len(y)))
+    squared, squared_ref = per_station((prediction - y) ** 2), per_station((reference - y) ** 2)
+    absolute, absolute_ref = per_station(np.abs(prediction - y)), per_station(np.abs(reference - y))
+
+    rng = np.random.default_rng(seed)
+    # How often each station is drawn in each resample; a resample's sums are then one matrix product.
+    draws = np.stack([np.bincount(rng.integers(0, n_stations, n_stations), minlength=n_stations)
+                      for _ in range(n_boot)])
+    n = draws @ rows
+    return pd.DataFrame({
+        "rmse": np.sqrt(draws @ squared / n) - np.sqrt(draws @ squared_ref / n),
+        "mae": (draws @ absolute - draws @ absolute_ref) / n,
+    })
+
+
 def attention_share(attention: np.ndarray, labels: np.ndarray, mask: np.ndarray | None = None) -> pd.DataFrame:
     """Attention per token label, from the CLS attention of many rows.
 

@@ -37,6 +37,7 @@
           {/if}
           <p>{renderText(c, story)}</p>
           {#if c.id === 'c9'}<a class="cta" href="/map">Explore the map</a>{/if}
+          {#if c.id === 'c9'}<a href="https://github.com/D4rkMindz/pfas-trace">or check the source</a>{/if}
         </div>
         {#if hasFigure(c.id, story)}
           <!-- Wide figures scroll sideways on phones instead of shrinking their labels below reading size; focusable so keyboards can scroll them. -->
@@ -54,6 +55,7 @@
     </footer>
   {:else if failed}
     <p role="alert">The story could not be loaded. Reload the page, or <a href="/map">open the map</a>.</p>
+    <p><a href="https://github.com/D4rkMindz/pfas-trace">or check the source</a></p>
   {:else}
     <p class="wait" role="status">Loading the story…</p>
   {/if}

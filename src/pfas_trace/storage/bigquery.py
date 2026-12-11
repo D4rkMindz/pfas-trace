@@ -16,6 +16,7 @@ from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 from upath import UPath
 
+from pfas_trace.config import relative_path
 from pfas_trace.storage.base import TableNotFound, TableStorage
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class BigQueryStorage(TableStorage):
 
         cache_path = self._cache_path(bq_table)
         if cache_path is not None and cache_path.exists():
-            logger.info("Reading %s from cache %s", bq_table.full_table_id, cache_path)
+            logger.info("Reading %s from cache %s", bq_table.full_table_id, relative_path(cache_path))
             with cache_path.open("rb") as file:
                 df = pd.read_parquet(file, columns=selected)
             return df if max_rows is None else df.head(max_rows)
@@ -123,7 +124,7 @@ class BigQueryStorage(TableStorage):
     def _write_cache(self, bq_table: bigquery.Table, cache_path: UPath, df: pd.DataFrame) -> None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         for stale in cache_path.parent.glob(f"{self._cache_prefix(bq_table)}*.parquet"):
-            logger.info("Removing stale cache %s", stale)
+            logger.info("Removing stale cache %s", relative_path(stale))
             stale.unlink()
 
         # Write to a temporary name first so an interrupted write never looks like a cache hit.
@@ -131,4 +132,4 @@ class BigQueryStorage(TableStorage):
         with partial.open("wb") as file:
             df.to_parquet(file, index=False)
         partial.rename(cache_path)
-        logger.info("Cached %s rows at %s", len(df), cache_path)
+        logger.info("Cached %s rows at %s", len(df), relative_path(cache_path))

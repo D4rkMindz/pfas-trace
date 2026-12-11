@@ -147,3 +147,14 @@ def setup_logging():
     """ Configures the logger once at the beginning """
     logging.basicConfig(format=settings.LOG_FORMAT,
                         level=settings.LOG_LEVEL)
+
+
+def relative_path(path: str | os.PathLike) -> Path | str | os.PathLike:
+    """Return `path` relative to the repository, so outputs don't show the local checkout.
+
+    Paths outside the repository (S3, a data folder elsewhere) come back unchanged.
+    """
+    try:
+        return Path(path).relative_to(PROJECT_ROOT)
+    except (TypeError, ValueError):
+        return path

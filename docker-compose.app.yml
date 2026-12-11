@@ -26,6 +26,9 @@ x-web: &web
 services:
   api:
     <<: *api
+    networks:
+      default:
+        aliases: [pfas-api]
     # app-up writes GOOGLE_APPLICATION_CREDENTIALS into these only when the key file exists (else ADC).
     env_file: [{path: "${APPDATA:-./appdata}/api.env", required: false}]
   predictor:

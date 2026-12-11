@@ -91,7 +91,8 @@ dev:
 # App stack (docker-compose.app.yml), tiles, predict
 ########################################################################################################################
 APPDATA ?= ./appdata
-APP_COMPOSE := APPDATA=$(APPDATA) docker compose -f docker-compose.app.yml --profile $(if $(OP_SERVICE_ACCOUNT_TOKEN),edge,local)
+# .env.local: the env srv67 writes from services.yml.
+APP_COMPOSE := APPDATA=$(APPDATA) docker compose $(if $(wildcard .env.local),--env-file .env.local) -f docker-compose.app.yml --profile $(if $(OP_SERVICE_ACCOUNT_TOKEN),edge,local)
 
 .phony: app-up app-down predict tiles
 app-up:

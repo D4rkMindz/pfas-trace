@@ -8,7 +8,7 @@ JUPYTER_PORT := 8888
 #  > argon2:$argon2id$v=19$m=10240,t=10,p=8$yqO/ISF45iJk38QaWUVOuQ$ZIxTrQ0Ct/RWe7TyEybtE9hAa4wsEnNdkbMmyEer16s
 # copy the hash and replace $ with $$
 # e.g. JUPYTER_HASH := argon2:$$argon2id$$v=19$$m=10240,t=10,p=8$$jzgEK6rOSQAsIhmXxjquiw$$9r/lNO2A4sEg100hY8i9eRYkwsmBMDmYreVAQunIG9I
-JUPYTER_HASH := argon2:$$argon2id$$v=19$$m=10240,t=10,p=8$$yqO/ISF45iJk38QaWUVOuQ$$ZIxTrQ0Ct/RWe7TyEybtE9hAa4wsEnNdkbMmyEer16s
+JUPYTER_HASH := argon2:$$argon2id$$v=19$$m=10240,t=10,p=8$$rY8cl6Wazdeg+pNQLv30QQ$$DO+De0k+Ej91yi0io3yAvHDtRVuEiF2SZhbMlMpqCT8
 
 .phony: lab
 lab:

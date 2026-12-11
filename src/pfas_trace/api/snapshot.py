@@ -148,7 +148,7 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
         on=["location_id", "matrix", "year"], how="left")["value"]
     samples = pd.DataFrame({
         "location": features["location_id"].astype("uint32"),
-        "day": ((features["date"] - pd.Timestamp("1970-01-01")) // pd.Timedelta(days=1)).astype("int32"),
+        "day": ((features["date"] - pd.Timestamp("1970-01-01", tz=features["date"].dt.tz)) // pd.Timedelta(days=1)).astype("int32"),
         "matrix": features["matrix"].map(code_of).astype("uint8"),
         "value": features["pfas_sum"].astype("float32"),
         "predicted": predicted.to_numpy(dtype="float32"),

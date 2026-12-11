@@ -55,6 +55,7 @@ class Champion:
     preprocessors: dict[str, object] = field(repr=False)
     residuals: pd.DataFrame = field(repr=False)  # columns: matrix, residual
     uri: str = ""  # models:/name/version, or models:/<logged model id> for a run that is not registered
+    input_names: list[str] = field(default_factory=list, repr=False)  # sklearn: its signature's columns, read once
 
     @classmethod
     def load(cls, name: str, alias: str, client: MlflowClient | None = None) -> Champion:
@@ -97,8 +98,7 @@ class Champion:
             model = mlflow.sklearn.load_model(uri)
         champion = cls(name, alias, version, run_id, run.info.run_name, family, model, preprocessors, residuals, uri)
         if family == "sklearn":
-            if "matrix" in champion._input_names():
-                raise UnsupportedChampion("sklearn model with a `matrix` input: its categories are not logged")
+            champion.input_names = champion._input_names()
         return champion
 
     def _input_names(self) -> list[str]:
@@ -107,11 +107,12 @@ class Champion:
             raise UnsupportedChampion("model logged without a signature: its input columns are unknown")
         return [i.name for i in signature.inputs.inputs]
 
-    def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray:
-        """Float32 model inputs of `frame`, in the column order of the training notebook of this family."""
+    def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray | pd.DataFrame:
+        """Model inputs of `frame` in the column order of the training notebook of this family (float32, sklearn: columns)."""
         p = self.preprocessors
         if self.family == "sklearn":
-            return frame[self._input_names()].to_numpy(dtype=np.float32)
+            # A DataFrame, not float32: HistGradientBoosting encodes a `matrix` input itself, by value.
+            return frame[self.input_names]
         if self.family == "simple_cnn":
             return p["features"].transform(frame[feature_columns(frame)]).astype(np.float32)
 
@@ -128,7 +129,7 @@ class Champion:
     def predict(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> pd.DataFrame:
         X = self.build_inputs(frame, tokens)
         if self.family == "sklearn":
-            outputs = {"prediction": np.asarray(self.model.predict(frame[self._input_names()]), dtype=np.float64)}
+            outputs = {"prediction": np.asarray(self.model.predict(X), dtype=np.float64)}
         elif hasattr(self.model, "outputs"):
             outputs = analysis.model_outputs(self.model, X, BATCH_SIZE)
         else:

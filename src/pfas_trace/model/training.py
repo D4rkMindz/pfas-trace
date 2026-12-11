@@ -457,6 +457,11 @@ def _log_preprocessors(preprocessors: Mapping[str, Any], input_columns: list[str
 def _log_tables(history: pd.DataFrame, predictions: pd.DataFrame, matrix_table: pd.DataFrame) -> None:
     mlflow.log_text(history.to_csv(index=False), "history/epochs.csv")
     mlflow.log_text(matrix_table.to_csv(index=False), "evaluation/test_per_matrix.csv")
+    log_test_predictions(predictions)
+
+
+def log_test_predictions(predictions: pd.DataFrame) -> None:
+    """Log `evaluation/test_predictions.parquet` (keys, y_true, y_pred, residual), which `Champion` and the serving check read."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "test_predictions.parquet"
         predictions.to_parquet(path, index=False)

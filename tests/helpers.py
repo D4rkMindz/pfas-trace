@@ -1,8 +1,6 @@
 """Fake pfas_features data and tiny trained champions for the serving, predictor and API tests."""
-import tempfile
 import uuid
 from unittest import mock
-from pathlib import Path
 
 import mlflow
 import mlflow.pytorch
@@ -85,19 +83,17 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
         def inputs(df):
             X = df[features]
             return X.assign(matrix=pd.Categorical(df["matrix"], categories=list(MATRICES))) if with_matrix else X
+        # With a matrix input, the matrix shifts the target, so the model really splits on it.
+        shift = 3.0 * (fit_df["matrix"] == MATRICES[0]).to_numpy() if with_matrix else 0.0
         model = HistGradientBoostingRegressor(max_iter=5, categorical_features="from_dtype").fit(
-            inputs(fit_df), preprocessing.log_target(fit_df))
+            inputs(fit_df), preprocessing.log_target(fit_df) + shift)
         pred = model.predict(inputs(test_df))
         y = preprocessing.log_target(test_df)
         with mlflow.start_run() as run:
             mlflow.sklearn.log_model(model, name="model", signature=infer_signature(inputs(test_df), pred) if signed else None,
                                      skops_trusted_types=SKOPS_TRUSTED)
             table = test_df[["name", "date", "lat", "lon", "matrix", "pfas_sum"]].reset_index(drop=True)
-            table = table.assign(y_true=y, y_pred=pred, residual=pred - y)
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "test_predictions.parquet"
-                table.to_parquet(path, index=False)
-                mlflow.log_artifact(str(path), artifact_path="evaluation")
+            training.log_test_predictions(table.assign(y_true=y, y_pred=pred, residual=pred - y))
         run_id = run.info.run_id
     else:
         matrix_encoder = preprocessing.MatrixEncoder().fit(fit_df["matrix"])

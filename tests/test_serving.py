@@ -34,10 +34,17 @@ def test_predict_reproduces_logged_test_predictions(trained):
     assert out.index.equals(test_rows.index)
 
 
-def test_sklearn_with_matrix_input_is_unsupported():
-    name, _ = train_champion("sklearn", with_matrix=True)
-    with pytest.raises(UnsupportedChampion):
-        Champion.load(name, "champion")
+def test_sklearn_with_matrix_input_predicts_by_matrix_name():
+    name, run_id = train_champion("sklearn", with_matrix=True)
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    keys = ["name", "date", "lat", "lon", "matrix"]
+    rows = fake_features().merge(logged[[*keys, "y_pred"]], on=keys)
+    # Plain strings, as the API and pfas_features give them; the model was fitted on a Categorical.
+    out = Champion.load(name, "champion").predict(rows.astype({"matrix": str}), fake_tokens())
+    np.testing.assert_allclose(out["prediction"], rows["y_pred"], atol=1e-9)
+    by_matrix = out["prediction"].groupby(rows["matrix"]).mean()
+    assert by_matrix["Groundwater"] - by_matrix["Surface water"] > 1  # the matrix was used, not read as missing
 
 
 def test_sklearn_without_signature_is_unsupported():

@@ -26,6 +26,7 @@ map in the [PFAS Data Hub](https://pdh.cnrs.fr/) (PDH) project. The creation of 
 This data source can be retrieved and used for scientific purposes.
 
 # Setup
+
 First, copy ``/.env.template`` to ``/.env``
 Then adjust the values in it according to the documentation inside
 
@@ -51,6 +52,10 @@ make down
 ```
 
 ## MLflow
+
+> [!Note]
+> The MLflow experiments are publicly available from 11.12.2026 on [mlflow.darker.dev](https://mlflow.darker.dev)
+
 [MLflow](https://mlflow.org/) is an experiment tracking tool for model development. PFAS trace uses it locally (for now)
 to track the results and progress of different models.
 To persist experiments, the data is stored in a [PostgreSQL](https://www.postgresql.org/) database locally in a docker 

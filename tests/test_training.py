@@ -32,7 +32,7 @@ def _split(n: int, seed: int) -> Split:
 def mlflow_experiment(tmp_path, monkeypatch):
     """Point MLflow at a sqlite store and an artifact folder in tmp_path; train on CPU."""
     monkeypatch.setattr(training, "pick_device", lambda: torch.device("cpu"))
-    monkeypatch.setattr(training, "_log_model", lambda model, example: None)
+    monkeypatch.setattr(training, "_log_model", lambda model, example, name: None)
     previous_uri = mlflow.get_tracking_uri()
     mlflow.set_tracking_uri(f"sqlite:///{tmp_path / 'mlflow.db'}")
     experiment_id = mlflow.create_experiment("tests", artifact_location=(tmp_path / "artifacts").as_uri())

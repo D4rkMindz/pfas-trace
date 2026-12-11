@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from upath import UPath
 
-from pfas_trace.model.preprocessing import source_grid_columns
+from pfas_trace.model.preprocessing import SOURCE_FEATURE_SUFFIXES, source_grid_columns
 from pfas_trace.repository.features import (
     CONTEXT_COLUMNS,
     FACILITY_TOKENS_TABLE,
@@ -46,7 +46,7 @@ class MemoryStorage(TableStorage):
 
 SOURCES = ("airport", "landfill")
 GRID = [f"{source}_{suffix}" for source in SOURCES
-        for suffix in ("distance_min", "count_0_5km", "count_5_25km", "count_25_50km")]
+        for suffix in SOURCE_FEATURE_SUFFIXES]
 
 
 def _features(with_year: bool = True) -> pd.DataFrame:
@@ -88,7 +88,7 @@ def _tokens() -> pd.DataFrame:
 
 def test_column_constants():
     assert CONTEXT_COLUMNS == ("year",)
-    assert "location_id" in METADATA_COLUMNS
+    assert {"location_id", "publication_date"} <= set(METADATA_COLUMNS)
 
 
 # --- FeatureRepository ------------------------------------------------------------------------------

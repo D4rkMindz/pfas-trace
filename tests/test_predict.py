@@ -71,3 +71,11 @@ def test_serving_check_of_unregistered_run(env):
     client.delete_registered_model_alias(name, "champion")
     client.delete_registered_model(name)
     assert predict.serving_check(run_id, storage=storage) < predict.SERVING_TOLERANCE
+
+
+def test_promote_registers_the_run_model_and_moves_the_alias(env):
+    storage, _, _ = env
+    name, run_id = train_champion("source_grid_context")
+    version = predict.promote(run_id, name, "champion", storage=storage)
+    assert version == "2"
+    assert Champion.load(name, "champion").run_id == run_id

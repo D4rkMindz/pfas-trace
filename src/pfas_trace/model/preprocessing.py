@@ -2,11 +2,12 @@
 
 The choices for `OptimizedCNN` follow the review of the feature table (`data/features.parquet`):
 
-- The 80 features are 20 source groups x 4 values (`distance_min`, three count bands), which
-  `source_grid_columns` orders source-major so the model can reshape them to a grid.
+- The 140 features are 20 source groups x 7 values (`distance_min`, five count bands, `density_2km`), which
+  `source_grid_columns` orders source-major so the model can reshape them to a grid. The models take
+  `n_source_features=len(SOURCE_FEATURE_SUFFIXES)`; runs before the 26H.DENG bands of 2026-12 used 4.
 - `distance_min` reaches ~9000 km for overseas measurements without a nearby source, and the
-  counts are mostly zero with a long tail. `make_source_grid_preprocessor` clips distances
-  (sources beyond 100 km carry no extra information) and log-scales both before standardising.
+  counts and densities are mostly zero with a long tail. `make_source_grid_preprocessor` clips distances
+  (sources beyond 100 km carry no extra information) and log-scales all of them before standardising.
 - Stations are measured 1 to 1000+ times (median 4). `station_weights` dampens how much the
   frequently measured stations dominate the loss.
 - The sample matrix shifts PFAS levels by orders of magnitude, so `MatrixEncoder` turns it into
@@ -32,7 +33,9 @@ from sklearn.preprocessing import FunctionTransformer, StandardScaler
 from pfas_trace.repository.features import LOCATION_COLUMN, LOCATION_ID_COLUMN, TARGET_COLUMN
 from pfas_trace.split import split_by_group
 
-SOURCE_FEATURE_SUFFIXES = ("distance_min", "count_0_5km", "count_5_25km", "count_25_50km")
+SOURCE_FEATURE_SUFFIXES = (
+    "distance_min", "count_0_1km", "count_1_2km", "count_2_5km", "count_5_25km", "count_25_50km", "density_2km",
+)
 _SOURCE_COLUMN = re.compile(rf"^(?P<source>.+)_(?P<suffix>{'|'.join(SOURCE_FEATURE_SUFFIXES)})$")
 
 

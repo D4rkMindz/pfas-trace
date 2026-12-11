@@ -151,9 +151,8 @@ class OptimizedCNN(HurdleRegressor):
 
     Input `x` has `n_sources * n_source_features + 1 + n_context` columns:
 
-    - the source grid, source-major: for every source group its `distance_min`,
-      `count_0_5km`, `count_5_25km`, `count_25_50km` (see
-      `pfas_trace.model.preprocessing.source_grid_columns`), already scaled
+    - the source grid, source-major: for every source group its values in
+      `pfas_trace.model.preprocessing.SOURCE_FEATURE_SUFFIXES` (see `source_grid_columns`), already scaled
     - the sample matrix as integer index (stored as float, see `MatrixEncoder`), because
       PFAS levels differ by orders of magnitude between matrices
     - `n_context` standardised context columns (`year`), joined to the trunk input;

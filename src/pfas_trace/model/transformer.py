@@ -1,8 +1,9 @@
 """Transformer hurdle regressors for `log1p(pfas_sum)` (iterations 3 and 4).
 
 Both models share `HurdleTransformer`: a sequence of tokens goes through pre-norm self-attention
-blocks, and the output of a learned CLS token feeds the two hurdle heads of `HurdleRegressor`
-(P(pfas_sum > 0) and the level given > 0), the same heads and loss as `OptimizedCNN`.
+blocks, and the pooled output (CLS + masked mean of content tokens, fused with matrix and context
+skip connections) feeds the two hurdle heads of `HurdleRegressor` (P(pfas_sum > 0) and the level
+given > 0), the same heads and loss as `OptimizedCNN`.
 
 Every sequence starts with three special tokens, followed by the content tokens:
 
@@ -77,11 +78,11 @@ class HurdleTransformer(HurdleRegressor):
         self,
         n_matrices: int,
         n_context: int = 1,
-        d_model: int = 32,
+        d_model: int = 64,
         n_heads: int = 4,
-        n_layers: int = 2,
-        ffn_dim: int = 128,
-        dropout: float = 0.1,
+        n_layers: int = 3,
+        ffn_dim: int = 256,
+        dropout: float = 0.15,
         hidden_units: tuple[int, ...] = (128,),
         nonzero_rate: float = 0.28,
         nonzero_level: float = 2.9,
@@ -103,8 +104,9 @@ class HurdleTransformer(HurdleRegressor):
         )
         self.final_norm = nn.LayerNorm(d_model)
 
+        # Late fusion: [CLS_out, masked_mean_out, matrix_emb, raw_context]
+        in_units = d_model * 3 + n_context
         trunk: list[nn.Module] = []
-        in_units = d_model
         for units in hidden_units:
             trunk += [nn.Linear(in_units, units), nn.GELU(), nn.Dropout(dropout)]
             in_units = units
@@ -122,7 +124,8 @@ class HurdleTransformer(HurdleRegressor):
         batch = x.shape[0]
 
         tokens, padding = self.content_tokens(content)
-        special = [self.cls_token.expand(batch, -1, -1), self.matrix_embedding(matrix).unsqueeze(1)]
+        matrix_emb = self.matrix_embedding(matrix)
+        special = [self.cls_token.expand(batch, -1, -1), matrix_emb.unsqueeze(1)]
         if self.context_projection is not None:
             special.append(self.context_projection(context).unsqueeze(1))
         sequence = torch.cat([*special, tokens], dim=1)
@@ -136,7 +139,22 @@ class HurdleTransformer(HurdleRegressor):
         for block in self.blocks:
             sequence, weights = block(sequence, mask)
 
-        hidden = self.trunk(self.final_norm(sequence[:, 0]))
+        normed = self.final_norm(sequence)
+        cls_out = normed[:, 0]
+        content_out = normed[:, self.n_special:]
+
+        if padding is not None:
+            valid = (~padding).unsqueeze(-1).to(content_out.dtype)
+            mean_out = (content_out * valid).sum(dim=1) / valid.sum(dim=1).clamp(min=1.0)
+        else:
+            mean_out = content_out.mean(dim=1)
+
+        fused_parts = [cls_out, mean_out, matrix_emb]
+        if self.n_context > 0:
+            fused_parts.append(context)
+        fused = torch.cat(fused_parts, dim=-1)
+
+        hidden = self.trunk(fused)
         outputs = self._hurdle_outputs(hidden)
         if weights is not None:
             outputs["cls_attention"] = weights[:, 0, self.n_special:]
@@ -147,7 +165,7 @@ class SourceTransformer(HurdleTransformer):
     """Iteration 3: self-attention over the 20 source-group tokens of the feature table.
 
     Content part of `x`: the source grid, source-major, `n_sources * n_source_features` columns
-    (as in `OptimizedCNN`). Token i = Linear(the 4 values of source i) + embedding of source i.
+    (as in `OptimizedCNN`). Token i = MLP(the 4 values of source i) + embedding of source i.
     """
 
     def __init__(self, n_sources: int, n_matrices: int, n_source_features: int = 4, **kwargs):
@@ -156,13 +174,19 @@ class SourceTransformer(HurdleTransformer):
         self.n_content_inputs = n_sources * n_source_features
         super().__init__(n_matrices, **kwargs)
 
-        self.value_projection = nn.Linear(n_source_features, self.d_model)
+        self.value_projection = nn.Sequential(
+            nn.Linear(n_source_features, self.d_model),
+            nn.GELU(),
+            nn.Linear(self.d_model, self.d_model),
+        )
         self.source_embedding = nn.Embedding(n_sources, self.d_model)
+        self.token_norm = nn.LayerNorm(self.d_model)
         self.register_buffer("source_ids", torch.arange(n_sources), persistent=False)
 
     def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, None]:
         grid = content.reshape(-1, self.n_sources, self.n_source_features)
-        return self.value_projection(grid) + self.source_embedding(self.source_ids), None
+        tokens = self.value_projection(grid) + self.source_embedding(self.source_ids)
+        return self.token_norm(tokens), None
 
 
 class FacilityTransformer(HurdleTransformer):
@@ -171,7 +195,7 @@ class FacilityTransformer(HurdleTransformer):
     Content part of `x`: `k` slots of TOKEN_WIDTH values (`FacilityTokenEncoder`), slot i = rank i+1:
     the indices of source_group, category and type, then the standardised log1p(distance), the bearing
     sine and cosine. Token i = the sum of the embeddings of the three categories and of the rank, plus
-    Linear(distance, sine, cosine). A slot whose source_group is the pad index is masked.
+    MLP(distance, sine, cosine). A slot whose source_group is the pad index is masked.
 
     Args:
         n_indices: embedding size per category field (`FacilityTokenEncoder.n_indices`).
@@ -197,7 +221,12 @@ class FacilityTransformer(HurdleTransformer):
         )
         self.group_pad_index = pad_indices["source_group"]
         self.rank_embedding = nn.Embedding(k, self.d_model)
-        self.value_projection = nn.Linear(TOKEN_WIDTH - len(TOKEN_CATEGORY_FIELDS), self.d_model)
+        self.value_projection = nn.Sequential(
+            nn.Linear(TOKEN_WIDTH - len(TOKEN_CATEGORY_FIELDS), self.d_model),
+            nn.GELU(),
+            nn.Linear(self.d_model, self.d_model),
+        )
+        self.token_norm = nn.LayerNorm(self.d_model)
         self.register_buffer("ranks", torch.arange(k), persistent=False)
 
     def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -210,4 +239,6 @@ class FacilityTransformer(HurdleTransformer):
             tokens = tokens + embedding(indices[..., position])
 
         padding = indices[..., 0] == self.group_pad_index
+        tokens = self.token_norm(tokens)
+        tokens = tokens.masked_fill(padding.unsqueeze(-1), 0.0)
         return tokens, padding

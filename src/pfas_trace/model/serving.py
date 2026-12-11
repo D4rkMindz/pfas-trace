@@ -40,7 +40,7 @@ class UnsupportedChampion(Exception):
 
 def feature_columns(frame: pd.DataFrame) -> list[str]:
     """Same semantics as `FeatureRepository.feature_columns`, for a frame of pfas_features rows."""
-    return [c for c in frame.columns if c.endswith("_distance_min") or "_count_" in c]
+    return [c for c in frame.columns if c.endswith(tuple(f"_{s}" for s in preprocessing.SOURCE_FEATURE_SUFFIXES))]
 
 
 @dataclass
@@ -103,6 +103,8 @@ class Champion:
 
     def _input_names(self) -> list[str]:
         signature = Model.load(self.uri).signature
+        if signature is None:
+            raise UnsupportedChampion("model logged without a signature: its input columns are unknown")
         return [i.name for i in signature.inputs.inputs]
 
     def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray:

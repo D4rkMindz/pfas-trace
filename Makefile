@@ -117,8 +117,7 @@ predict:
 .phony: champion
 champion:
 	@[ -n "$(RUN)" ] || { echo "usage: make champion RUN=<run_id>"; exit 1; }
-	uv run --env-file .env pfas-trace serving-check $(RUN)
-	uv run --env-file .env python -c "import mlflow; v = mlflow.register_model('runs:/$(RUN)/model', 'pfas-trace'); mlflow.MlflowClient().set_registered_model_alias('pfas-trace', 'champion', v.version)"
+	uv run --env-file .env pfas-trace promote $(RUN)
 
 # Protomaps daily build (https://maps.protomaps.com/builds/), France bbox.
 PMTILES_SRC ?= $(shell date -u -v-2d +%Y%m%d 2>/dev/null || date -u -d '2 days ago' +%Y%m%d)

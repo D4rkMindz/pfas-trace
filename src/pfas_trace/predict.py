@@ -96,3 +96,16 @@ def serving_check(run_id: str, storage: TableStorage | None = None, champion: Ch
         raise ValueError(f"No feature rows match the test rows of run {run_id}")
     out = champion.predict(rows, FacilityTokenRepository(storage).tokens())
     return float(np.max(np.abs(out["prediction"].to_numpy() - rows["y_pred"].to_numpy())))
+
+
+def promote(run_id: str, name: str, alias: str, storage: TableStorage | None = None) -> str:
+    """Serving-check the model of `run_id`, register it as `name` and point `alias` at it; returns the version."""
+    diff = serving_check(run_id, storage)
+    if diff >= SERVING_TOLERANCE:
+        raise ValueError(f"Run {run_id} fails the serving check: max abs difference {diff:.3e}")
+    client = MlflowClient()
+    # Not runs:/<id>/model: training logs the model under the run name, and MLflow 3 keeps it outside the run.
+    model_id = client.get_run(run_id).outputs.model_outputs[-1].model_id
+    version = mlflow.register_model(f"models:/{model_id}", name).version
+    client.set_registered_model_alias(name, alias, version)
+    return str(version)

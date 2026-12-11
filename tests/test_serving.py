@@ -40,6 +40,12 @@ def test_sklearn_with_matrix_input_is_unsupported():
         Champion.load(name, "champion")
 
 
+def test_sklearn_without_signature_is_unsupported():
+    name, _ = train_champion("sklearn", signed=False)
+    with pytest.raises(UnsupportedChampion, match="signature"):
+        Champion.load(name, "champion")
+
+
 def test_exported_graph_model_predicts_without_extras():
     name, run_id = train_champion("source_grid_context", pickled=False)
     out = Champion.load(name, "champion").predict(fake_features(), fake_tokens())

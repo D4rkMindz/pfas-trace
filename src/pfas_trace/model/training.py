@@ -20,6 +20,7 @@ import re
 import subprocess
 import tempfile
 import time
+import warnings
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -400,7 +401,7 @@ def fit_and_log(
         matrix_table = per_matrix_metrics(test.y, test_eval.outputs["prediction"], test.matrix)
         _log_tables(history_df, predictions, matrix_table)
         _log_figures(history_df, predictions, matrix_table, run_name)
-        _log_model(model, test.X[:5])
+        _log_model(model, test.X[:5], run_name)
 
     return TrainResult(
         run_id=run.info.run_id,
@@ -425,8 +426,11 @@ def _predictions_frame(test: Split, evaluation: _Evaluation) -> pd.DataFrame:
 
 def _log_datasets(fit: Split, val: Split, test: Split) -> None:
     for context, split in (("training", fit), ("validation", val), ("test", test)):
-        dataset = mlflow.data.from_pandas(split.frame, name=f"pfas_features_{context}", targets=TARGET_COLUMN)
-        mlflow.log_input(dataset, context=context)
+        with warnings.catch_warnings():
+            # The hint targets model signatures; this schema only describes the logged dataset.
+            warnings.filterwarnings("ignore", message="Hint: Inferred schema contains integer")
+            dataset = mlflow.data.from_pandas(split.frame, name=f"pfas_features_{context}", targets=TARGET_COLUMN)
+            mlflow.log_input(dataset, context=context)  # the schema is inferred lazily, here
 
 
 def _log_preprocessors(preprocessors: Mapping[str, Any], input_columns: list[str] | None) -> None:
@@ -547,13 +551,13 @@ def _log_figures(history: pd.DataFrame, predictions: pd.DataFrame, matrix_table:
     plt.close(fig)
 
 
-def _log_model(model: RegressionCNN, example: np.ndarray) -> None:
+def _log_model(model: RegressionCNN, example: np.ndarray, name: str) -> None:
     model = model.to("cpu").eval()
     with torch.no_grad():
         example_output = model(torch.from_numpy(example)).numpy()
     mlflow.pytorch.log_model(
         model,
-        name="model",
+        name=name,
         signature=infer_signature(example, example_output),
         input_example=example,
         # Bundle the package so the model loads without pfas_trace installed.

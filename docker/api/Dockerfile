@@ -9,7 +9,8 @@ COPY src ./src
 RUN skip=$(sed -n 's/^name = "\(torch\|triton\|nvidia-[^"]*\)"$/--no-install-package \1/p' uv.lock | tr '\n' ' ') \
  && uv sync --frozen --no-dev $skip \
  && uv pip install --python /opt/venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch
-RUN useradd --system --uid 10001 pfas
+# data/: the BigQuery cache (DATA_DIR/bigquery); the app dir is root-owned.
+RUN useradd --system --uid 10001 pfas && install -d -o pfas /srv/pfas/data
 USER pfas
 EXPOSE 8000
 CMD ["uvicorn", "pfas_trace.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

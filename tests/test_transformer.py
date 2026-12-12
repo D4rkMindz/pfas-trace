@@ -102,8 +102,6 @@ def test_source_transformer_context_column_changes_the_prediction():
         assert not torch.allclose(model(x), model(shifted))
 
 
-# --- FacilityTransformer ----------------------------------------------------------------------------
-
 # --- OptimizedSourceTransformer ---------------------------------------------------------------------
 
 def test_optimized_source_transformer_output_shapes():
@@ -139,6 +137,8 @@ def test_optimized_source_transformer_loss_adds_the_prediction_mse():
     expected = terms["bce"] + terms["level_mse"] + 0.7 * terms["mse"]
     torch.testing.assert_close(terms["loss"], expected)
 
+
+# --- FacilityTransformer ----------------------------------------------------------------------------
 
 def test_facility_transformer_output_shapes():
     model = _facility_model().eval()

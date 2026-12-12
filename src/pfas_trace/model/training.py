@@ -423,7 +423,9 @@ def fit_and_log(
                 term_sums, _, n_seen, _ = _train_epoch(
                     model, X_all, y_all, None, optimizer, scheduler, config, generator, max_grad_norm,
                 )
-                mlflow.log_metric("refit_train_loss", float(term_sums["loss"]) / n_seen, step=epoch)
+                refit_loss = float(term_sums["loss"]) / n_seen
+                mlflow.log_metric("refit_train_loss", refit_loss, step=epoch)
+                logger.info("%s refit epoch %d/%d: train_loss=%.4f", run_name, epoch, best_epoch, refit_loss)
             refit_metrics["refit_epochs"] = best_epoch
 
         test_eval = _evaluate(model, X_test, y_test, config.eval_batch_size)

@@ -116,6 +116,11 @@ def test_a_per_chemical_champion_scores_its_label_and_every_chemical_per_key():
     assert (chemicals["features_version"] == "v1").all() and (chemicals["model_version"] == "1").all()
 
 
+def test_a_repeated_version_is_one_category_and_null_without_a_version():
+    assert predict._repeated("1", 3).tolist() == ["1", "1", "1"]
+    assert predict._repeated(None, 2).isna().all()
+
+
 def test_run_once_writes_both_tables_and_an_empty_chemical_table_for_a_champion_of_the_sum(env):
     storage, repo, (name, _) = env
 

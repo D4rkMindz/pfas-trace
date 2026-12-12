@@ -47,9 +47,15 @@ def score_with_chemicals(
     rows = chemicals.pop("row").to_numpy()
     chemical_keys = keys.astype({"matrix": "category"}).iloc[rows].reset_index(drop=True)
     chemicals = pd.concat([chemical_keys, chemicals], axis=1)
-    chemicals["model_version"] = pd.Categorical([champion.version] * len(chemicals))
-    chemicals["features_version"] = pd.Categorical([features_version] * len(chemicals))
+    chemicals["model_version"] = _repeated(champion.version, len(chemicals))
+    chemicals["features_version"] = _repeated(features_version, len(chemicals))
     return result, chemicals
+
+
+def _repeated(value: str | None, n: int) -> pd.Categorical:
+    """`value` in `n` rows (null for None), built from codes: a list of 27 million strings took 1.2 GB more."""
+    categories = [] if value is None else [value]
+    return pd.Categorical.from_codes(np.full(n, len(categories) - 1, dtype=np.int8), categories=categories)
 
 
 def _no_chemicals() -> pd.DataFrame:
@@ -64,7 +70,8 @@ def run_once(storage: TableStorage, predictions: PredictionRepository, champion:
     """Score the current features and replace pfas_predictions and pfas_substance_predictions; returns the row count
     of pfas_predictions."""
     version = storage.version(FEATURE_TABLE)
-    features = FeatureRepository(storage).features()
+    # One row per key right away: the 730k measurements would stay in memory for the whole scoring (0.9 GB).
+    features = FeatureRepository(storage).features().drop_duplicates(_KEY)
     tokens = FacilityTokenRepository(storage).tokens()
     # Scored fully before the writes: no partial output.
     table, chemicals = score_with_chemicals(features, tokens, champion, version)

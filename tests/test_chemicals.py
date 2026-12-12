@@ -3,7 +3,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pfas_trace.model.chemicals import chemical_targets, chemicals_of, green_rates, panel_sum, pick_threshold
+from pfas_trace.model.chemicals import (
+    GreenDecision,
+    PerChemicalHGB,
+    chemical_metrics,
+    chemical_targets,
+    chemicals_of,
+    green_rates,
+    panel_sum,
+    pick_threshold,
+    served_sum,
+)
 
 
 def _frame() -> pd.DataFrame:
@@ -76,3 +86,73 @@ def test_threshold_falls_back_to_the_best_mean_and_says_so():
 
     assert not both
     assert green_rates(score, detected, threshold) == pytest.approx((0.6, 1.0))
+
+
+def _per_chemical_data(n: int = 600, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Chemical 0 is detected where x > 0; chemical 1 is detected 5 times; chemical 2 is analysed only where x > 0.
+    The last 50 rows have an unknown panel."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=(n, 1))
+    Y = np.zeros((n, 3))
+    Y[:, 0] = np.where(x[:, 0] > 0, 2.0 + x[:, 0], 0.0)
+    Y[:5, 1] = 1.0
+    Y[:, 2] = np.where(x[:, 0] > 0, 0.0, np.nan)
+    Y[-50:] = np.nan
+    return x, Y
+
+
+def test_per_chemical_hgb_learns_panel_detection_and_value_and_serves_their_sum():
+    x, Y = _per_chemical_data()
+    model = PerChemicalHGB(chemicals=["A", "B", "C"], min_rows=20).fit(x, Y)
+
+    out = model.outputs(np.array([[-1.0], [1.0]]))
+
+    assert out["p_chemical"][:, 0].tolist() == pytest.approx([0, 1], abs=0.05)
+    assert out["level_chemical"][1, 0] == pytest.approx(3.0, abs=0.3)
+    assert out["panel_chemical"][:, 2].tolist() == pytest.approx([0, 1], abs=0.05)
+    # Chemical B has 5 detections: its parts are the training rate and mean.
+    assert out["p_chemical"][:, 1].tolist() == pytest.approx([5 / 550] * 2)
+    assert out["level_chemical"][:, 1].tolist() == pytest.approx([1.0, 1.0])
+    np.testing.assert_allclose(out["prediction"], served_sum(out)[0])
+    np.testing.assert_allclose(model.predict(np.array([[-1.0], [1.0]])), out["prediction"])
+
+
+def test_per_chemical_hgb_without_enough_rows_is_the_panel_only_baseline():
+    x, Y = _per_chemical_data()
+    out = PerChemicalHGB(chemicals=["A", "B", "C"], min_rows=float("inf")).fit(x, Y).outputs(np.array([[-1.0], [1.0]]))
+
+    assert np.ptp(out["prediction"]) == 0
+    assert out["panel_chemical"][0, 2] == pytest.approx((x[:550, 0] > 0).mean())
+
+
+def test_green_decision_picks_its_threshold_out_of_fold_and_scores_new_rows():
+    rng = np.random.default_rng(1)
+    n = 2000
+    detected = rng.random(n) < 0.3
+    p = np.where(detected, 0.7, 0.2)[:, None] + rng.normal(0, 0.1, size=(n, 1)).clip(-0.15, 0.15)
+    outputs = {"p_chemical": p, "level_chemical": np.ones((n, 1)), "panel_chemical": np.ones((n, 1))}
+    matrix, year = np.array(["Groundwater", "Surface water"])[rng.integers(0, 2, n)], np.full(n, 2020.0)
+
+    decision = GreenDecision(["Groundwater", "Surface water"]).fit(outputs, matrix, year, detected, np.arange(n) % 97)
+    score = decision.score(outputs, matrix, year)
+
+    assert decision.both_80
+    assert green_rates(score, detected, decision.threshold) >= (0.95, 0.95)
+
+
+def test_chemical_metrics_rate_each_chemical_where_it_counts():
+    y = np.array([[0.0, np.nan], [1.0, np.nan], [2.0, 0.0], [np.nan, np.nan]])
+    outputs = {
+        "panel_chemical": np.array([[0.9, 0.1], [0.9, 0.2], [0.8, 0.9], [0.5, 0.5]]),
+        "p_chemical": np.array([[0.1, 0.5], [0.8, 0.5], [0.9, 0.5], [0.5, 0.5]]),
+        "level_chemical": np.array([[0.0, 0.0], [1.5, 0.0], [2.0, 0.0], [0.0, 0.0]]),
+    }
+
+    table = chemical_metrics(outputs, y, ["A", "B"]).set_index("chemical")
+
+    assert table.loc["A", ["n_analysed", "n_detected"]].tolist() == [3, 2]
+    assert table.loc["A", "detect_auc"] == 1.0
+    assert table.loc["A", "level_rmse"] == pytest.approx(np.sqrt(0.25 / 2))
+    assert np.isnan(table.loc["A", "panel_auc"])  # analysed in every known row
+    assert table.loc["B", "panel_auc"] == 1.0
+    assert np.isnan(table.loc["B", "detect_auc"]) and np.isnan(table.loc["B", "level_rmse"])

@@ -47,9 +47,11 @@ class HurdleRegressor(RegressionCNN):
     P(pfas_sum > 0) and `level` for log1p(pfas_sum) given it is > 0. The prediction is the
     expectation P * level. The head biases start at the training statistics (`nonzero_rate`,
     `nonzero_level`) so the first epoch does not spend its updates on learning the target mean.
+    The loss adds `prediction_loss_weight` times the MSE of the prediction itself (0 by default).
     """
 
     level_loss_weight: float = 1.0
+    prediction_loss_weight: float = 0.0
 
     def _build_hurdle_heads(self, in_units: int, nonzero_rate: float, nonzero_level: float) -> None:
         self.nonzero_head = nn.Linear(in_units, 1)
@@ -85,12 +87,13 @@ class HurdleRegressor(RegressionCNN):
         # The level head only learns from the measurements above zero.
         level_weight = is_nonzero if weight is None else is_nonzero * weight
         level_mse = _weighted_mean((outputs["level"] - target) ** 2, level_weight)
+        mse = _weighted_mean((outputs["prediction"] - target) ** 2, weight)
 
         return {
-            "loss": bce + self.level_loss_weight * level_mse,
+            "loss": bce + self.level_loss_weight * level_mse + self.prediction_loss_weight * mse,
             "bce": bce,
             "level_mse": level_mse,
-            "mse": _weighted_mean((outputs["prediction"] - target) ** 2, weight),
+            "mse": mse,
         }
 
 

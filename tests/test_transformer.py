@@ -1,9 +1,10 @@
 """Tests for SourceTransformer and FacilityTransformer: shapes, attention, masking, gradients."""
 import pytest
 import torch
+import torch.nn as nn
 
 from pfas_trace.model.preprocessing import TOKEN_WIDTH
-from pfas_trace.model.transformer import FacilityTransformer, SourceTransformer
+from pfas_trace.model.transformer import FacilityTransformer, OptimizedSourceTransformer, SourceTransformer
 
 N_SOURCES = 5
 N_MATRICES = 3
@@ -54,6 +55,15 @@ def _facility_model(**kwargs) -> FacilityTransformer:
     return FacilityTransformer(N_MATRICES, N_INDICES, PAD_INDICES, k=K, **{**SMALL, **kwargs})
 
 
+TINY = dict(d_model=8, n_heads=2, n_layers=1, ffn_dim=16, hidden_units=(8,))
+
+
+def _optimized_model(**kwargs) -> OptimizedSourceTransformer:
+    return OptimizedSourceTransformer(
+        N_SOURCES, N_MATRICES, year_edges=[0.0, 1.0, 2.0, 3.0], **{**TINY, **kwargs}
+    )
+
+
 # --- SourceTransformer ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("n_context", [1, 0])
@@ -93,6 +103,42 @@ def test_source_transformer_context_column_changes_the_prediction():
 
 
 # --- FacilityTransformer ----------------------------------------------------------------------------
+
+# --- OptimizedSourceTransformer ---------------------------------------------------------------------
+
+def test_optimized_source_transformer_output_shapes():
+    model = _optimized_model().eval()
+    with torch.no_grad():
+        out = model.outputs(_source_inputs(6))
+    assert out["prediction"].shape == (6,)
+    assert out["cls_attention"].shape == (6, N_SOURCES)
+
+
+def test_optimized_source_transformer_year_encoding():
+    model = _optimized_model()
+    model.context_projection = nn.Identity()
+    years = torch.tensor([[1.5], [-1.0], [4.0]])
+    expected = torch.tensor([[1.0, 0.5, 0.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 2.0]])
+    torch.testing.assert_close(model.context_token(years), expected)
+
+
+def test_optimized_source_transformer_token_dropout_only_in_training():
+    x = _source_inputs(8)
+    model = _optimized_model(token_dropout=0.5, dropout=0.0).eval()
+    with torch.no_grad():
+        torch.testing.assert_close(model(x), model(x))
+        model.train()
+        assert not torch.allclose(model(x), model(x))
+
+
+def test_optimized_source_transformer_loss_adds_the_prediction_mse():
+    model = _optimized_model(prediction_loss_weight=0.7).eval()
+    target = torch.rand(6) * 3
+    target[:2] = 0.0
+    terms = model.loss_terms(model.outputs(_source_inputs(6)), target)
+    expected = terms["bce"] + terms["level_mse"] + 0.7 * terms["mse"]
+    torch.testing.assert_close(terms["loss"], expected)
+
 
 def test_facility_transformer_output_shapes():
     model = _facility_model().eval()

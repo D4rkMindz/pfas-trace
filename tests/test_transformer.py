@@ -112,6 +112,19 @@ def test_optimized_source_transformer_output_shapes():
     assert out["cls_attention"].shape == (6, N_SOURCES)
 
 
+def test_optimized_source_transformer_with_more_context_columns():
+    model = _optimized_model(n_context=4).eval()
+    with torch.no_grad():
+        out = model.outputs(_source_inputs(6, 4))
+    assert out["prediction"].shape == (6,)
+    assert model.context_projection.in_features == 3 + 3  # 3 year bins + 3 pass-through columns
+
+
+def test_optimized_source_transformer_rejects_no_context():
+    with pytest.raises(ValueError):
+        _optimized_model(n_context=0)
+
+
 def test_optimized_source_transformer_year_encoding():
     model = _optimized_model()
     model.context_projection = nn.Identity()

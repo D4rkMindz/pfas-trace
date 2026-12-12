@@ -5,7 +5,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from pfas_trace.model.cnn import OptimizedCNN
+from pfas_trace.model.cnn import OptimizedCNN, Simple1DCNN
 
 N_SOURCES = 5
 N_MATRICES = 3
@@ -137,3 +137,14 @@ def test_optimized_cnn_eval_is_deterministic():
     x = _inputs(8, 1)
     with torch.no_grad():
         torch.testing.assert_close(model(x), model(x))
+
+
+def test_simple_cnn_uses_the_context_columns_after_the_features():
+    model = Simple1DCNN(n_features=20, conv_channels=(4,), kernel_size=3, n_context=3).eval()
+    x = torch.randn(6, 23)
+    with torch.no_grad():
+        out = model.outputs(x)["prediction"]
+        changed = x.clone()
+        changed[:, 20:] += 5.0
+        assert out.shape == (6,)
+        assert not torch.allclose(model.outputs(changed)["prediction"], out)

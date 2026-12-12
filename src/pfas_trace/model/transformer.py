@@ -208,7 +208,8 @@ class OptimizedSourceTransformer(SourceTransformer):
 
     Args:
         year_edges: the distinct standardised years of the fit split (what the `context` preprocessor
-            outputs), one bin per year step.
+            outputs), one bin per year step. The first context column is the year; the other
+            `n_context - 1` columns (month, n_substances, dataset_name, ...) pass through unchanged.
     """
 
     def __init__(
@@ -221,23 +222,25 @@ class OptimizedSourceTransformer(SourceTransformer):
         **kwargs,
     ):
         edges = torch.tensor(sorted(set(float(e) for e in year_edges)), dtype=torch.float32)
-        if kwargs.get("n_context", 1) != 1 or len(edges) < 3:
-            raise ValueError("needs n_context=1 and at least 3 distinct year_edges")
+        n_context = kwargs.get("n_context", 1)
+        if n_context < 1 or len(edges) < 3:
+            raise ValueError("needs n_context >= 1 and at least 3 distinct year_edges")
         super().__init__(n_sources, n_matrices, **kwargs)
 
         self.register_buffer("year_low", edges[:-1])
         self.register_buffer("year_width", edges[1:] - edges[:-1])
-        self.context_projection = nn.Linear(len(edges) - 1, self.d_model)  # replaces the base Linear(1, d_model)
+        # replaces the base Linear(n_context, d_model): the year bins plus the other context columns
+        self.context_projection = nn.Linear(len(edges) - 1 + n_context - 1, self.d_model)
         self.token_dropout = token_dropout
         self.prediction_loss_weight = prediction_loss_weight
 
     def context_token(self, context: torch.Tensor) -> torch.Tensor:
-        t = (context - self.year_low) / self.year_width
+        t = (context[:, :1] - self.year_low) / self.year_width
         # Bins below the year are 1, the year's bin holds its fraction, bins above are 0; the first and last
         # bins stay open so years before or after the training years extrapolate (piecewise linear
         # encoding, Gorishniy et al. 2022).
         t = torch.cat([t[:, :1].clamp(max=1.0), t[:, 1:-1].clamp(0.0, 1.0), t[:, -1:].clamp(min=0.0)], dim=1)
-        return self.context_projection(t)
+        return self.context_projection(torch.cat([t, context[:, 1:]], dim=1))
 
     def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
         tokens, _ = super().content_tokens(content)

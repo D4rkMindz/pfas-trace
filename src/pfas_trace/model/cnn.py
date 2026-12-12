@@ -104,6 +104,9 @@ class Simple1DCNN(RegressionCNN):
     so that stacked Conv1d layers can learn local interactions between
     nearby distance/count columns (e.g. the three count bands of the same
     source) before pooling down to a single `pfas_sum` prediction.
+
+    Input `x` has `n_features + n_context` columns: the conv stack sees the first `n_features`, the last
+    `n_context` (standardised context columns) join the head after pooling.
     """
 
     def __init__(
@@ -112,8 +115,10 @@ class Simple1DCNN(RegressionCNN):
         conv_channels: tuple[int, ...] = (32, 64, 64),
         kernel_size: int = 5,
         dropout: float = 0.2,
+        n_context: int = 0,
     ):
         super().__init__()
+        self.n_features = n_features
 
         conv_layers: list[nn.Module] = []
         in_channels = 1
@@ -136,17 +141,16 @@ class Simple1DCNN(RegressionCNN):
         self.pool = nn.AdaptiveAvgPool1d(1)
         self.head = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(in_channels, 64),
+            nn.Linear(in_channels + n_context, 64),
             nn.ReLU(),
             nn.Dropout(dropout),
             nn.Linear(64, 1),
         )
 
     def outputs(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        x = x.unsqueeze(1)  # (batch, 1, n_features)
-        x = self.conv(x)
-        x = self.pool(x)
-        return {"prediction": self.head(x).squeeze(-1)}
+        features, context = x[:, :self.n_features], x[:, self.n_features:]
+        pooled = self.pool(self.conv(features.unsqueeze(1))).squeeze(-1)  # (batch, channels)
+        return {"prediction": self.head(torch.cat([pooled, context], dim=1)).squeeze(-1)}
 
 
 class OptimizedCNN(HurdleRegressor):

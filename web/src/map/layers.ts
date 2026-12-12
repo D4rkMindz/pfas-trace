@@ -30,6 +30,25 @@ export function locationLayer(b: LocationBuffers, visible = true) {
   } as never);
 }
 
+/** #dev map: training split per location. Train is the outer ring and test the dot on top, so a place in several splits shows every one. */
+export const SPLITS = [
+  { label: 'Train', rgb: [150, 160, 170], radius: 7 },
+  { label: 'Validation', rgb: [148, 58, 118], radius: 5 },
+  { label: 'Test', rgb: [38, 98, 160], radius: 3.5 },
+] as const;
+export function splitLayers(b: LocationBuffers, splits: Uint8Array, show: readonly boolean[]) {
+  return SPLITS.map(({ rgb, radius }, s) => {
+    const on = new Float32Array(b.n);
+    if (show[s]) for (let i = 0; i < b.n; i++) on[i] = (splits[i]! >> s) & 1;
+    return new ScatterplotLayer({
+      id: `split-${s}`, pickable: true,
+      data: { length: b.n, attributes: { getPosition: { value: b.positions, size: 2 }, getFilterValue: { value: on, size: 1 } } } as never,
+      getFillColor: [...rgb, 255], radiusUnits: 'pixels', getRadius: radius, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 0.75, getLineColor: [255, 255, 255, 200],
+      getFilterValue: 1, filterRange: [1, 1], extensions: [new DataFilterExtension({ filterSize: 1 })],
+    } as never);
+  });
+}
+
 // Class 0 producer (factory), 1 known user (drop), 2 likely user (triangle). One stroke weight; the white halo is a wider stroke under the slate one.
 const PATHS = ['M4 20V10.5l5 3v-3l5 3V4h5v16z', 'M12 3.5C9 7.5 6 11 6 14.5a6 6 0 0 0 12 0C18 11 15 7.5 12 3.5z', 'M12 5 20 19H4z'];
 const SLATE_HEX = '#2c3a48';

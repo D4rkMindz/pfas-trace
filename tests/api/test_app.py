@@ -133,7 +133,7 @@ def test_facility(client):
 
 
 def test_arrow_and_etag(client):
-    for key in ("locations", "samples", "facilities"):
+    for key in ("locations", "samples", "facilities", "split"):
         r = client.get(f"/api/data/{key}.arrow", headers={"Accept-Encoding": "gzip"})
         assert r.headers["content-type"] == "application/vnd.apache.arrow.stream"
         assert r.headers["content-encoding"] == "gzip" and r.headers["cache-control"] == "no-cache"

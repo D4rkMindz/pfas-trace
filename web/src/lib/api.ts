@@ -98,5 +98,7 @@ export const fetchPlace = (id: number, s?: AbortSignal) => json<Place>(`/api/pla
 export const fetchLocations = (s?: AbortSignal) => arrow('locations', s);
 export const fetchSamples = (s?: AbortSignal) => arrow('samples', s);
 export const fetchFacilities = (s?: AbortSignal) => arrow('facilities', s);
+/** Training split per row of samples.arrow (0 train, 1 validation, 2 test), for the #dev map. */
+export const fetchSplit = (s?: AbortSignal) => arrow('split', s);
 export const fetchPredict = (p: { lat: number; lon: number; matrix: string; year: number }, s?: AbortSignal) =>
   json<Prediction>(`/api/predict?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`, s);

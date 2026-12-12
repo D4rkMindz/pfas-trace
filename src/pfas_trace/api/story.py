@@ -58,8 +58,21 @@ def _model(snap: Snapshot, metrics: dict, test: pd.DataFrame) -> dict:
         rows = test["matrix"].map(unit).to_numpy() == group
         mismatch[rows] = levels(true[rows], thresholds) != levels(pred[rows], thresholds)
     rmse = float(metrics["rmse"])
+    chemicals = getattr(snap.champion.model, "chemicals", ())  # empty: a champion of the sum
     return {"r2": float(metrics["r2"]), "rmse": rmse, "typical_factor": math.exp(rmse),
-            "level_mismatch_share": float(mismatch.mean()) if len(test) else 0.0}
+            "level_mismatch_share": float(mismatch.mean()) if len(test) else 0.0,
+            "chemicals": len(chemicals) or None,
+            "green_ok": metrics.get("green_ok"), "pfas_ok": metrics.get("pfas_ok")}
+
+
+def _protocol(f: pd.DataFrame) -> dict | None:
+    """How many programmes sent samples and how many chemicals a lab analysed per sample (where its list is known)."""
+    if not {"dataset_name", "n_substances"} <= set(f.columns):
+        return None  # a feature table from before 26H.DENG published the lab protocol
+    n = f["n_substances"].dropna()
+    return {"programmes": int(f["dataset_name"].nunique()), "known_share": float(len(n) / len(f)) if len(f) else 0.0,
+            "substances_min": int(n.min()) if len(n) else 0, "substances_median": int(round(n.median())) if len(n) else 0,
+            "substances_max": int(n.max()) if len(n) else 0}
 
 
 def champion_evaluation(snap: Snapshot) -> tuple[dict, pd.DataFrame]:
@@ -119,6 +132,7 @@ def build_story(snap: Snapshot, evaluation: tuple[dict, pd.DataFrame] | None = N
         "distance": distance,
         "years": years,
         "hotspot": _hotspot(snap, water),
+        "protocol": _protocol(f),
         "model": _model(snap, metrics, test),
         "departements": departements,
         "guards": {"near_higher": distance["le5"]["detection_share"] - distance["gt50"]["detection_share"] >= 0.05,

@@ -23,7 +23,8 @@ from pfas_trace.api.snapshot import NO_DEPT, WATER_UNIT, Snapshot, SnapshotStore
 
 log = logging.getLogger(__name__)
 CACHE_SIZE, FIRST_YEAR, NEAR_KM = 512, 2010, 5.0
-ARROW = {"locations": "locations.arrow", "samples": "samples.arrow", "facilities": "facilities.arrow"}
+# split.arrow: the training split per row of samples.arrow, fetched only by the #dev map.
+ARROW = {"locations": "locations.arrow", "samples": "samples.arrow", "facilities": "facilities.arrow", "split": "split.arrow"}
 
 
 def clean(o):

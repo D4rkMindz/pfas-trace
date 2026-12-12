@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fetchStory } from './lib/api';
-  import { CHAPTERS, renderText, type Story } from './lib/story';
+  import { CHAPTERS, renderParts, type Part, type Story } from './lib/story';
+  import Live from './ui/Live.svelte';
 
   let story = $state<Story>();
   let failed = $state(false);
@@ -10,11 +11,13 @@
     fetchStory(ctl.signal).then((s) => (story = s), () => { if (!ctl.signal.aborted) failed = true; });
     return () => ctl.abort();
   });
-  // c7 has no figure when the data names no hotspot.
-  const hasFigure = (id: string, s: Story) => id !== 'c9' && (id !== 'c7' || s.hotspot !== null);
+  // c7 has no figure when the data names no hotspot; labs and c9 have none.
+  const hasFigure = (id: string, s: Story) => id !== 'c9' && id !== 'labs' && (id !== 'c7' || s.hotspot !== null);
   // viewBox sizes from src/pfas_trace/api/figures.py; the wide ones sit under their text.
   const SIZE: Record<string, [number, number]> = { c3: [1200, 434], c5: [896, 450], c6: [820, 380] };
 </script>
+
+{#snippet parts(ps: Part[])}{#each ps as x, i (i)}{#if typeof x === 'string'}{x}{:else}<Live value={x.live} />{/if}{/each}{/snippet}
 
 <svelte:head><title>PFAS trace: where France measured PFAS</title></svelte:head>
 
@@ -23,6 +26,7 @@
   <header>
     <h1>Where France measured PFAS</h1>
     <p class="lede">Lab measurements of “forever chemicals” in French water, next to the sites that make or use them, and what a model can predict from that.</p>
+    <p class="note">Underlined values are computed live from the current data and model.</p>
   </header>
 
   {#if story}
@@ -32,10 +36,10 @@
       <section id={c.id} class:wide={c.id in SIZE} aria-labelledby="{c.id}-h">
         <div class="copy">
           <h2 id="{c.id}-h">{c.title}</h2>
-          {#if fig && fig.caption}
-            <p class="fig"><strong class="num">{fig.fmt(fig.value)}</strong> <span>{fig.caption}</span></p>
+          {#if fig}
+            <p class="fig"><strong class="num"><Live value={fig.fmt(fig.value)} /></strong> <span>{@render parts(fig.caption)}</span></p>
           {/if}
-          <p>{renderText(c, story)}</p>
+          <p>{@render parts(renderParts(c, story))}</p>
           {#if c.id === 'c9'}<a class="cta" href="/map">Explore the map</a>{/if}
           {#if c.id === 'c9'}<a href="https://github.com/D4rkMindz/pfas-trace">or check the source</a>{/if}
         </div>
@@ -68,6 +72,7 @@
   header { max-inline-size: 44rem; margin-block-end: var(--s-6); }
   h1 { margin: 0 0 var(--s-3); font: 600 clamp(2.25rem, 1.6rem + 3vw, 4rem)/1 var(--font-caption); letter-spacing: -0.01em; text-wrap: balance; }
   .lede { margin: 0; font-size: var(--t-lg); line-height: 1.35; color: var(--ink-dim); text-wrap: pretty; }
+  .note { margin: var(--s-3) 0 0; font-size: var(--t-sm); color: var(--ink-dim); }
   section { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--s-6); align-items: center; padding-block: var(--s-6); border-top: 1px solid var(--sea); }
   section:not(:has(img)), section.wide { grid-template-columns: minmax(0, 1fr); }
   .wide .copy { max-inline-size: 44rem; }

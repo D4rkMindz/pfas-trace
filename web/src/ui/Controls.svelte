@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Meta } from '../lib/api';
-  import { DIVERGE } from '../map/layers';
+  import { DIVERGE, SPLITS } from '../map/layers';
   import type { Commune } from '../lib/search';
   import Search from './Search.svelte';
 
-  type Mode = 'measured' | 'predicted' | 'error';
-  let { matrices, codes = $bindable(), mode = $bindable(), facilities = $bindable(), onfly }: {
+  type Mode = 'measured' | 'predicted' | 'error' | 'split';
+  let { matrices, codes = $bindable(), mode = $bindable(), facilities = $bindable(), dev = false, splits = $bindable(), splitCounts = [0, 0, 0], onfly }: {
     matrices: Meta['matrices']; codes: number[]; mode: Mode; facilities: [boolean, boolean, boolean]; onfly: (c: Commune) => void;
+    /** #dev: offer the training split as a colour mode, with one toggle and location count per split */
+    dev?: boolean; splits?: [boolean, boolean, boolean]; splitCounts?: number[];
   } = $props();
 
   const groups = $derived((['water', 'solid'] as const).map((g) => ({ g, items: matrices.filter((m) => m.unit_group === g) })).filter((x) => x.items.length));
@@ -17,7 +19,7 @@
     codes = same.includes(code) ? (same.length > 1 ? same.filter((c) => c !== code) : same) : [...same, code];
   }
   const classes = ['Producers', 'Known users', 'Likely users'];
-  const modes: [Mode, string][] = [['measured', 'Measured'], ['predicted', 'Predicted'], ['error', 'Model error']];
+  const modes = $derived<[Mode, string][]>([['measured', 'Measured'], ['predicted', 'Predicted'], ['error', 'Model error'], ...(dev ? [['split', 'Split'] as [Mode, string]] : [])]);
   let open = $state(false);
   let opener: HTMLButtonElement | undefined = $state();
   const rgb = (c: readonly number[]) => `rgb(${c.join(',')})`;
@@ -51,6 +53,12 @@
         <i aria-hidden="true"></i>
         <span>Measured below prediction</span><span>Measured above prediction</span>
       </div>
+    {:else if mode === 'split' && splits}
+      <div class="splits">
+        {#each SPLITS as { label, rgb: c }, i (label)}
+          <label class="chip"><input type="checkbox" checked={splits[i]} onchange={() => (splits = splits!.map((v, j) => (j === i ? !v : v)) as [boolean, boolean, boolean])} /><span><i style="background:{rgb(c)}" aria-hidden="true"></i>{label} {splitCounts[i]?.toLocaleString()}</span></label>
+        {/each}
+      </div>
     {/if}
   </fieldset>
 </section>
@@ -68,6 +76,8 @@
   .div { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--s-2); margin-block-start: var(--s-2); font-size: var(--t-xs); color: var(--ink-dim); }
   .div i { grid-column: 1 / -1; block-size: 0.5rem; background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos)); }
   .div span:last-child { text-align: right; }
+  .splits { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--s-1); margin-block-start: var(--s-2); }
+  .splits i { display: inline-block; inline-size: 0.625rem; block-size: 0.625rem; margin-inline-end: var(--s-1); border-radius: 50%; box-shadow: 0 0 0 1px #fff; }
   .open { display: none; }
   @media (max-width: 45rem) { .open { display: block; position: fixed; top: 3.5rem; left: var(--s-2); z-index: 5; min-block-size: 2.75rem; padding: 0 var(--s-4); background: var(--slate); color: var(--on-slate); border: 0; border-radius: var(--radius); font: inherit; touch-action: manipulation; } .open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } .controls.shut { display: none; } .controls { inset: auto var(--s-2) 4.25rem var(--s-2); inline-size: auto; max-block-size: 40dvh; } .chip span { min-block-size: 2.75rem; line-height: 2.25rem; } }
 </style>

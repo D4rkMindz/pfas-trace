@@ -13,7 +13,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from pfas_trace.model import preprocessing, training
 from pfas_trace.model.cnn import OptimizedCNN, Simple1DCNN
 from pfas_trace.model.training import Split, TrainConfig, fit_and_log
-from pfas_trace.model.transformer import FacilityTransformer
+from pfas_trace.model.transformer import FacilityTransformer, OptimizedSourceTransformer
 
 SOURCES = ("airport", "plant")
 MATRICES = ("Groundwater", "Surface water")
@@ -66,10 +66,11 @@ def _log_exported_model(model, example, name) -> None:
 
 
 def train_champion(family: str, name: str | None = None, with_matrix: bool = False, pickled: bool = True,
-                   signed: bool = True) -> tuple[str, str]:
+                   signed: bool = True, transformer: bool = False) -> tuple[str, str]:
     """Train and log one tiny model of `family`, register it, set alias `champion`; returns (name, run_id).
 
     `with_matrix=True` (sklearn only) logs a model whose signature has a `matrix` input.
+    `transformer=True` (source_grid_context only) trains an OptimizedSourceTransformer instead of the OptimizedCNN.
     """
     frame, tokens = fake_features(), fake_tokens()
     features = [c for c in frame.columns if c.endswith(tuple(preprocessing.SOURCE_FEATURE_SUFFIXES))]
@@ -111,9 +112,16 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
                 if use_context:
                     parts.append(context.transform(df[["year"]].astype("float64")))
                 return np.column_stack(parts)
-            model = OptimizedCNN(len(sources), matrix_encoder.n_indices, n_context=int(use_context),
-                                 n_source_features=len(preprocessing.SOURCE_FEATURE_SUFFIXES), encoder_channels=(4,), source_embedding_dim=4, matrix_embedding_dim=2,
-                                 hidden_units=(8,))
+            n_source_features = len(preprocessing.SOURCE_FEATURE_SUFFIXES)
+            if transformer and use_context:
+                year_edges = sorted(set(context.transform(fit_df[["year"]].astype("float64")).ravel()))
+                model = OptimizedSourceTransformer(len(sources), matrix_encoder.n_indices, n_source_features=n_source_features,
+                                                   year_edges=year_edges, d_model=8, n_heads=2, n_layers=1,
+                                                   ffn_dim=16, hidden_units=(8,))
+            else:
+                model = OptimizedCNN(len(sources), matrix_encoder.n_indices, n_context=int(use_context),
+                                     n_source_features=n_source_features, encoder_channels=(4,), source_embedding_dim=4, matrix_embedding_dim=2,
+                                     hidden_units=(8,))
             preprocessors = {"source_grid": gp, "matrix_encoder": matrix_encoder}
             if use_context:
                 preprocessors["context"] = context

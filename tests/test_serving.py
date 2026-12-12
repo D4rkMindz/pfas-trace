@@ -57,3 +57,15 @@ def test_exported_graph_model_predicts_without_extras():
     name, run_id = train_champion("source_grid_context", pickled=False)
     out = Champion.load(name, "champion").predict(fake_features(), fake_tokens())
     assert out["prediction"].notna().all() and out["p_nonzero"].isna().all()
+
+
+def test_source_transformer_champion_has_no_facility_attention():
+    name, run_id = train_champion("source_grid_context", transformer=True)
+    champion = Champion.load(name, "champion")
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    test_rows = fake_features().merge(logged[["name", "date", "lat", "lon", "matrix", "y_pred"]],
+                                      on=["name", "date", "lat", "lon", "matrix"])
+    out = champion.predict(test_rows, fake_tokens())
+    np.testing.assert_allclose(out["prediction"], test_rows["y_pred"], atol=1e-4)
+    assert "attention" not in out

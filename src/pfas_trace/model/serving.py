@@ -148,7 +148,8 @@ class Champion:
             "high": np.expm1(prediction - low_q).clip(min=0),
             "p_nonzero": outputs.get("p_nonzero", np.full(len(frame), np.nan)),
         }, index=frame.index)
-        if "cls_attention" in outputs:
+        # api/app.py reads attention as shares of the facility slots; a source transformer attends over source groups.
+        if self.family == "facility_tokens" and "cls_attention" in outputs:
             out["attention"] = list(outputs["cls_attention"].astype(float).tolist())
         return out
 

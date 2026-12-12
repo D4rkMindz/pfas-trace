@@ -47,10 +47,11 @@ def test_watch_skips_when_versions_match_and_failure_keeps_table(env):
     pd.testing.assert_frame_equal(repo.predictions(), before)
 
 
-@pytest.mark.parametrize("family", ["sklearn", "facility_tokens"])
-def test_serving_check(family, env):
+@pytest.mark.parametrize("family, chemicals", [("sklearn", False), ("facility_tokens", False), ("sklearn", True),
+                                               ("source_grid", True)])
+def test_serving_check(family, chemicals, env):
     storage, _, _ = env
-    name, run_id = train_champion(family)
+    name, run_id = train_champion(family, chemicals=chemicals)
     champion = Champion.load(name, "champion")
     assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
 

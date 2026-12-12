@@ -11,6 +11,7 @@ PARQUET_FILES = {
     "pfas_features": DATASET_FEATURES,
     "pfas_facility_tokens": DATASET_FACILITY_TOKENS,
     "pfas_facilities": DATA_DIR / "facilities.parquet",
+    "pfas_substances": DATA_DIR / "substances.parquet",
     "pfas_predictions": DATA_DIR / "predictions.parquet",
 }
 BIGQUERY_CACHE_DIR = DATA_DIR / "bigquery"

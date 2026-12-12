@@ -25,23 +25,28 @@ from pfas_trace.storage.base import MissingColumns, TableStorage
 
 FEATURE_TABLE = "pfas_features"
 FACILITY_TOKENS_TABLE = "pfas_facility_tokens"
+SUBSTANCES_TABLE = "pfas_substances"
 
 TARGET_COLUMN = "pfas_sum"
-# Describe a measurement but are not model inputs. `location_id` joins the facility tokens.
+# Describe a measurement but are not model inputs. `location_id` joins the facility tokens, `sample_id` the
+# substances. The lab protocol (`month`, `n_substances`, `dataset_name`) stays out of the inputs: a map point has
+# none. `n_substances` is NA where a sample's list of substances is unknown or holds mostly detections.
 METADATA_COLUMNS = (
     "date", "lat", "lon", "name", "city", "matrix", "unit", "type", "sector", "location_id", "publication_date",
+    "month", "n_substances", "dataset_name", "sample_id",
 )
 # Model inputs that describe the measurement instead of its sources; `feature_columns` leaves them out.
-CONTEXT_COLUMNS = ("year", "month", "n_substances", "dataset_name")
+CONTEXT_COLUMNS = ("year",)
 LOCATION_COLUMN = "name"
 LOCATION_ID_COLUMN = "location_id"
 TOKEN_COLUMNS = (
     "location_id", "rank", "source_group", "category", "type", "distance_km", "bearing_sin", "bearing_cos",
 )
+SUBSTANCE_COLUMNS = ("sample_id", "substance", "value", "detected")
 
-# BigQuery returns rows in no fixed order. Sorting makes runs reproducible across backends;
-# rows that tie on these columns are exact duplicates in the current data.
-_ROW_ORDER = ("date", "name", "lat", "lon", "matrix", TARGET_COLUMN)
+# BigQuery returns rows in no fixed order. Sorting makes runs reproducible across backends; `sample_id` (when
+# published) breaks the ties of samples that share the other columns.
+_ROW_ORDER = ("date", "name", "lat", "lon", "matrix", TARGET_COLUMN, "sample_id")
 
 
 class FeatureRepository:
@@ -70,8 +75,7 @@ class FeatureRepository:
         return [column for column in self.columns() if column not in excluded]
 
     def context_columns(self) -> list[str]:
-        """Context inputs present in the table (`year`, `month`, `n_substances`, `dataset_name`); empty for a table
-        published before they existed."""
+        """Context inputs present in the table (`year`); empty for a table published before it existed."""
         available = set(self.columns())
         return [column for column in CONTEXT_COLUMNS if column in available]
 
@@ -156,3 +160,30 @@ class FacilityTokenRepository:
         """
         df = self._storage.read_table(FACILITY_TOKENS_TABLE, columns=list(TOKEN_COLUMNS))
         return df.sort_values([LOCATION_ID_COLUMN, "rank"], kind="mergesort").reset_index(drop=True)
+
+
+class SubstanceRepository:
+    """The substances each sample's lab analysed (`pfas_substances`), one row per (sample, substance): `value` is
+    the detected value, 0 when not detected. Joins the feature rows on `sample_id`."""
+
+    def __init__(self, storage: TableStorage):
+        self._storage = storage
+
+    @classmethod
+    def from_settings(
+        cls, backend: Literal["parquet", "bigquery"] | None = None
+    ) -> SubstanceRepository:
+        """Build the repository on `backend` ("parquet" or "bigquery"), or on FEATURE_STORAGE."""
+        from pfas_trace.storage.factory import get_storage
+
+        return cls(get_storage(backend))
+
+    def substances(self) -> pd.DataFrame:
+        """All rows, sorted by sample and substance.
+
+        Raises:
+            TableNotFound: The substance table does not exist in the backend.
+            MissingColumns: The table lacks one of SUBSTANCE_COLUMNS.
+        """
+        df = self._storage.read_table(SUBSTANCES_TABLE, columns=list(SUBSTANCE_COLUMNS))
+        return df.sort_values(["sample_id", "substance"], kind="mergesort").reset_index(drop=True)

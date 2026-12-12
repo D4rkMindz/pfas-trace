@@ -39,6 +39,7 @@ features:
 	cp "$(DENG_IMPORT_DIR)/last_import.parquet" data/features.parquet
 	cp "$(DENG_IMPORT_DIR)/last_facility_tokens.parquet" data/facility_tokens.parquet
 	cp "$(DENG_IMPORT_DIR)/last_facilities.parquet" data/facilities.parquet
+	cp "$(DENG_IMPORT_DIR)/last_substances.parquet" data/substances.parquet
 
 ########################################################################################################################
 # Docker

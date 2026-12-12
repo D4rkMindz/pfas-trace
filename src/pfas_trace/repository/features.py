@@ -28,8 +28,11 @@ FACILITY_TOKENS_TABLE = "pfas_facility_tokens"
 
 TARGET_COLUMN = "pfas_sum"
 # Describe a measurement but are not model inputs. `location_id` joins the facility tokens.
+# The lab protocol (`month`, `n_substances`, `dataset_name`) and `sample_id` describe a measurement, not its
+# sources: listed here so that `feature_columns` keeps them out once pfas_import publishes them.
 METADATA_COLUMNS = (
     "date", "lat", "lon", "name", "city", "matrix", "unit", "type", "sector", "location_id", "publication_date",
+    "month", "n_substances", "dataset_name", "sample_id",
 )
 # Model inputs that describe the measurement instead of its sources; `feature_columns` leaves them out.
 CONTEXT_COLUMNS = ("year",)

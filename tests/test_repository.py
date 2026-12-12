@@ -91,6 +91,16 @@ def test_column_constants():
     assert {"location_id", "publication_date"} <= set(METADATA_COLUMNS)
 
 
+def test_published_protocol_columns_are_not_source_features(tmp_path):
+    frame = pd.DataFrame({"pfas_sum": [1.0], "name": ["a"], "year": [2020], "airport_min_dist_km": [3.0],
+                          "month": [5], "n_substances": [20], "dataset_name": ["ades"], "sample_id": [7]})
+    frame.to_parquet(tmp_path / "features.parquet")
+
+    repository = FeatureRepository(ParquetStorage({FEATURE_TABLE: UPath(tmp_path / "features.parquet")}))
+
+    assert repository.feature_columns() == ["airport_min_dist_km"]
+
+
 # --- FeatureRepository ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("with_year", [True, False], ids=["with_year", "without_year"])

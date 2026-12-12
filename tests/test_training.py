@@ -76,6 +76,28 @@ def test_refit_on_val_trains_on_fit_and_val_rows(mlflow_experiment):
     assert mlflow.get_run(result.run_id).data.params["n_refit_rows"] == "24"
 
 
+def test_refit_schedule_spans_best_epoch(mlflow_experiment, monkeypatch):
+    total_steps = []
+    one_cycle = torch.optim.lr_scheduler.OneCycleLR
+
+    def recording_one_cycle(optimizer, **kwargs):
+        total_steps.append(kwargs["total_steps"])
+        return one_cycle(optimizer, **kwargs)
+
+    monkeypatch.setattr(torch.optim.lr_scheduler, "OneCycleLR", recording_one_cycle)
+    # learning_rate=0 keeps the weights, so epoch 1 stays the best epoch.
+    model = SourceTransformer(N_SOURCES, N_MATRICES, n_source_features=4, n_context=0, d_model=8, n_heads=2,
+                              n_layers=1, ffn_dim=16, hidden_units=(8,))
+    config = TrainConfig(max_epochs=5, patience=1, batch_size=8, eval_batch_size=64, learning_rate=0.0,
+                         scheduler="onecycle", refit_on_val=True)
+
+    result = fit_and_log(model, _split(16, 0), _split(8, 1), _split(8, 2), config, run_name="refit-schedule-test")
+
+    assert result.metrics["best_epoch"] == 1
+    # stage 1: 5 epochs of 2 batches (16 fit rows); stage 2: 1 epoch of 3 batches (24 fit + val rows)
+    assert total_steps == [10, 3]
+
+
 def test_refit_on_val_rejects_sample_weights(mlflow_experiment):
     fit = _split(16, 0)
     fit.weight = np.ones(16, dtype=np.float32)

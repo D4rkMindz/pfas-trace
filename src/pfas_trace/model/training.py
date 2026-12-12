@@ -71,8 +71,8 @@ class TrainConfig:
     optimizer: Literal["adam", "adamw"] = "adam"
     scheduler: Literal["none", "onecycle"] = "none"
     grad_clip_norm: float | None = None
-    # After early stopping, retrain from the initial weights on fit + val for best_epoch epochs; only that
-    # model is evaluated on test, logged and returned.
+    # After early stopping, retrain from the initial weights on fit + val for best_epoch epochs, with a learning-rate
+    # schedule over those epochs; only that model is evaluated on test, logged and returned.
     refit_on_val: bool = False
     seed: int = 42
 
@@ -226,11 +226,9 @@ def _make_optimizer(model: RegressionCNN, config: TrainConfig) -> torch.optim.Op
     return torch.optim.Adam(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
 
 
-def _make_scheduler(optimizer: torch.optim.Optimizer, config: TrainConfig, steps_per_epoch: int):
+def _make_scheduler(optimizer: torch.optim.Optimizer, config: TrainConfig, total_steps: int):
     if config.scheduler == "onecycle":
-        return torch.optim.lr_scheduler.OneCycleLR(
-            optimizer, max_lr=config.learning_rate, total_steps=config.max_epochs * steps_per_epoch,
-        )
+        return torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=config.learning_rate, total_steps=total_steps)
     return None
 
 
@@ -303,7 +301,8 @@ def fit_and_log(
 
     The summary metrics include `best_fit_rmse` and `fit_gap` (validation minus fit RMSE of the kept model).
     With `config.refit_on_val` the model is retrained on fit + val rows for `best_epoch` epochs after early
-    stopping (not with sample weights); epoch history and `best_*` metrics still describe the first stage.
+    stopping (not with sample weights), with its own learning-rate schedule over those epochs; epoch history and
+    `best_*` metrics still describe the first stage.
     """
     if config.refit_on_val and fit.weight is not None:
         raise ValueError("refit_on_val does not support sample weights")
@@ -320,7 +319,7 @@ def fit_and_log(
 
     steps_per_epoch = _steps_per_epoch(len(fit), config.batch_size)
     optimizer = _make_optimizer(model, config)
-    scheduler = _make_scheduler(optimizer, config, steps_per_epoch)
+    scheduler = _make_scheduler(optimizer, config, config.max_epochs * steps_per_epoch)
     max_grad_norm = config.grad_clip_norm if config.grad_clip_norm is not None else math.inf
     n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
@@ -418,9 +417,9 @@ def fit_and_log(
             X_all, y_all = torch.cat([X_fit, X_val]), torch.cat([y_fit, y_val])
             mlflow.log_param("n_refit_rows", len(X_all))
             optimizer = _make_optimizer(model, config)
-            # The OneCycle schedule keeps its max_epochs length, so stopping after best_epoch epochs
-            # repeats stage 1's learning-rate path.
-            scheduler = _make_scheduler(optimizer, config, _steps_per_epoch(len(X_all), config.batch_size))
+            # Its own schedule over best_epoch epochs: it ends with the learning rate wound down, not at stage 1's
+            # mid-schedule learning rate, where single epochs are noisy.
+            scheduler = _make_scheduler(optimizer, config, best_epoch * _steps_per_epoch(len(X_all), config.batch_size))
             for epoch in range(1, best_epoch + 1):
                 term_sums, _, n_seen, _ = _train_epoch(
                     model, X_all, y_all, None, optimizer, scheduler, config, generator, max_grad_norm,

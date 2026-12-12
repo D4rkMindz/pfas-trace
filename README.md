@@ -143,6 +143,7 @@ use the same station split (test: 20% of the stations, seed 42), with metrics on
 | `03_OptimizedCNN.ipynb` | 2 | `optimized-cnn` (`OptimizedCNN`: source-grid CNN shaped by the data review in the notebook), `optimized-cnn+year` |
 | `04_SourceTransformer.ipynb` | 3 | `source-transformer` (`SourceTransformer`: self-attention over the 20 source-group tokens) |
 | `05_FacilityTransformer.ipynb` | 4 | `facility-transformer` (`FacilityTransformer`: self-attention over the 32 nearest facilities) |
+| `06_OptimizedSourceTransformer.ipynb` | 5 | `optimized-source-transformer` (`OptimizedSourceTransformer`: source tokens with a year encoding and token dropout, refit on all training stations) |
 
 `01_Baseline.ipynb` also has the runs `hist-gradient-boosting+year` and `hist-gradient-boosting+matrix+year`, so the
 effect of `year` can be compared across model families.

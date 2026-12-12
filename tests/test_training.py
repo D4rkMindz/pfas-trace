@@ -8,6 +8,7 @@ import torch
 from pfas_trace.model import training
 from pfas_trace.model.cnn import OptimizedCNN
 from pfas_trace.model.training import Split, TrainConfig, fit_and_log
+from pfas_trace.model.transformer import SourceTransformer
 
 N_SOURCES = 2
 N_MATRICES = 2
@@ -91,3 +92,16 @@ def test_fit_gap_without_refit(mlflow_experiment):
 
     assert metrics["fit_gap"] == pytest.approx(metrics["best_val_rmse"] - metrics["best_fit_rmse"])
     assert "refit_epochs" not in metrics
+
+
+@pytest.mark.parametrize(("min_epochs", "expected_epochs"), [(0, 2), (4, 4)])
+def test_min_epochs_delays_early_stopping(mlflow_experiment, min_epochs, expected_epochs):
+    # learning_rate=0 keeps the weights, so the validation RMSE never improves after epoch 1.
+    model = SourceTransformer(N_SOURCES, N_MATRICES, n_source_features=4, n_context=0, d_model=8, n_heads=2,
+                              n_layers=1, ffn_dim=16, hidden_units=(8,))
+    config = TrainConfig(max_epochs=6, patience=1, min_epochs=min_epochs, batch_size=8, eval_batch_size=64,
+                         learning_rate=0.0)
+
+    result = fit_and_log(model, _split(16, 0), _split(8, 1), _split(8, 2), config, run_name="min-epochs-test")
+
+    assert result.metrics["epochs_trained"] == expected_epochs

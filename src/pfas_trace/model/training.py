@@ -62,6 +62,8 @@ _BLUE_RAMP = LinearSegmentedColormap.from_list(
 class TrainConfig:
     max_epochs: int = 50
     patience: int = 5
+    # Early stopping may fire only from this epoch on, e.g. after the noisy high-learning-rate part of OneCycle.
+    min_epochs: int = 0
     batch_size: int = 512
     eval_batch_size: int = 8192
     learning_rate: float = 1e-3
@@ -399,7 +401,7 @@ def fit_and_log(
                 run_name, epoch, config.max_epochs, metrics["train_loss"], metrics["val_rmse"], epoch_seconds,
             )
 
-            if epochs_without_improvement >= config.patience:
+            if epochs_without_improvement >= config.patience and epoch >= config.min_epochs:
                 break
 
         total_train_seconds = time.perf_counter() - run_start

@@ -138,15 +138,18 @@ use the same station split (test: 20% of the stations, seed 42), with metrics on
 
 | Notebook | Iteration | Runs |
 |---|---|---|
-| `01_Baseline.ipynb` | 0 | `dummy-mean`, `hist-gradient-boosting`, `hist-gradient-boosting+matrix` |
-| `02_CNN.ipynb` | 1 | `simple-1d-cnn` (`Simple1DCNN`: the 80 features as one 1D sequence) |
-| `03_OptimizedCNN.ipynb` | 2 | `optimized-cnn` (`OptimizedCNN`: source-grid CNN shaped by the data review in the notebook), `optimized-cnn+year` |
+| `01_Baseline.ipynb` | 0 | `dummy-mean`, `hist-gradient-boosting`, `hist-gradient-boosting+matrix`, `hist-gradient-boosting+context`, `hist-gradient-boosting+matrix+context` |
+| `02_CNN.ipynb` | 1 | `simple-1d-cnn` (`Simple1DCNN`: the 140 features as one 1D sequence), `simple-1d-cnn+context` |
+| `03_OptimizedCNN.ipynb` | 2 | `optimized-cnn` (`OptimizedCNN`: source-grid CNN shaped by the data review in the notebook), `optimized-cnn+context` |
 | `04_SourceTransformer.ipynb` | 3 | `source-transformer` (`SourceTransformer`: self-attention over the 20 source-group tokens) |
 | `05_FacilityTransformer.ipynb` | 4 | `facility-transformer` (`FacilityTransformer`: self-attention over the 32 nearest facilities) |
-| `06_OptimizedSourceTransformer.ipynb` | 5 | `optimized-source-transformer` (`OptimizedSourceTransformer`: source tokens with a year encoding and token dropout, refit on all training stations) |
+| `06_OptimizedSourceTransformer.ipynb` | 5 | `optimized-source-transformer` (`OptimizedSourceTransformer`: source tokens with a year encoding plus the other context inputs and token dropout, refit on all training stations) |
 
-`01_Baseline.ipynb` also has the runs `hist-gradient-boosting+year` and `hist-gradient-boosting+matrix+year`, so the
-effect of `year` can be compared across model families.
+The `+context` runs (`01`, `02`, `03`) repeat a model with the context as extra inputs, so the effect of the context
+can be compared across model families. Since benchmark v5 every model with context gets `year`, `month`,
+`n_substances` and `dataset_name` (published by 26H.DENG). `pfas_sum` sums whatever the lab analysed, so the analysed
+panel (monitoring programme, compound count) and the season explain much of the measured level; `year` stays because
+detection limits drift.
 
 The models, preprocessing and the shared training loop live in `src/pfas_trace/model/`. The training loop
 (`fit_and_log`) logs per epoch the train/validation losses, validation RMSE/MAE/R² overall and per sample matrix,

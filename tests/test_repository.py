@@ -62,6 +62,9 @@ def _features(with_year: bool = True) -> pd.DataFrame:
         "unit": ["ng/l"] * n,
         "type": ["t"] * n,
         "sector": ["x"] * n,
+        "dataset_name": ["france_ades"] * n,
+        "n_substances": [20, 20, None, 31],
+        "month": [1, 4, 7, 10],
         "location_id": [0, 1, 2, 3],
         "pfas_sum": [0.0, 1.0, 2.0, 0.0],
     })

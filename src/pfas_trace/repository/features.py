@@ -27,9 +27,11 @@ FEATURE_TABLE = "pfas_features"
 FACILITY_TOKENS_TABLE = "pfas_facility_tokens"
 
 TARGET_COLUMN = "pfas_sum"
-# Describe a measurement but are not model inputs. `location_id` joins the facility tokens.
+# Describe a measurement but are not model inputs. `location_id` joins the facility tokens; `dataset_name`,
+# `n_substances` and `month` (the lab protocol and season, published by 26H.DENG from 2026-12) are not inputs yet.
 METADATA_COLUMNS = (
     "date", "lat", "lon", "name", "city", "matrix", "unit", "type", "sector", "location_id", "publication_date",
+    "dataset_name", "n_substances", "month",
 )
 # Model inputs that describe the measurement instead of its sources; `feature_columns` leaves them out.
 CONTEXT_COLUMNS = ("year",)

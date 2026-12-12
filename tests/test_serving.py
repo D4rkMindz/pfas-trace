@@ -47,6 +47,17 @@ def test_sklearn_with_matrix_input_predicts_by_matrix_name():
     assert by_matrix["Groundwater"] - by_matrix["Surface water"] > 1  # the matrix was used, not read as missing
 
 
+def test_sklearn_with_context_columns_serves_its_logged_predictions():
+    name, run_id = train_champion("sklearn", with_matrix=True,
+                                  context_columns=["year", "month", "n_substances", "dataset_name"])
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    keys = ["name", "date", "lat", "lon", "matrix"]
+    rows = fake_features().merge(logged[[*keys, "y_pred"]], on=keys)
+    out = Champion.load(name, "champion").predict(rows, fake_tokens())
+    np.testing.assert_allclose(out["prediction"], rows["y_pred"], atol=1e-9)
+
+
 def test_sklearn_without_signature_is_unsupported():
     name, _ = train_champion("sklearn", signed=False)
     with pytest.raises(UnsupportedChampion, match="signature"):
@@ -69,3 +80,18 @@ def test_source_transformer_champion_has_no_facility_attention():
     out = champion.predict(test_rows, fake_tokens())
     np.testing.assert_allclose(out["prediction"], test_rows["y_pred"], atol=1e-4)
     assert "attention" not in out
+
+
+@pytest.mark.parametrize("family", ["source_grid_context", "simple_cnn"])
+def test_champion_with_all_context_columns_rebuilds_its_training_inputs(family):
+    columns = ["year", "month", "n_substances", "dataset_name"]
+    name, run_id = train_champion(family, context_columns=columns)
+    champion = Champion.load(name, "champion")
+    assert champion.family == family
+    assert list(champion.preprocessors["context"].feature_names_in_) == columns
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    test_rows = fake_features().merge(logged[["name", "date", "lat", "lon", "matrix", "y_pred"]],
+                                      on=["name", "date", "lat", "lon", "matrix"])
+    out = champion.predict(test_rows, fake_tokens())
+    np.testing.assert_allclose(out["prediction"], test_rows["y_pred"], atol=1e-4)

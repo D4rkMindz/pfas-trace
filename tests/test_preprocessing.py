@@ -2,8 +2,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 
 from pfas_trace.model.preprocessing import (
     TOKEN_CATEGORY_FIELDS,
@@ -79,11 +77,31 @@ def test_matrix_encoder_maps_unseen_matrix_to_last_index():
 
 # --- make_context_preprocessor ----------------------------------------------------------------------
 
-def test_make_context_preprocessor_is_a_single_scale_step():
-    pipeline = make_context_preprocessor()
-    assert isinstance(pipeline, Pipeline)
-    assert list(pipeline.named_steps) == ["scale"]
-    assert isinstance(pipeline.named_steps["scale"], StandardScaler)
+def test_make_context_preprocessor_defaults_to_the_standardised_year():
+    out = make_context_preprocessor().fit_transform(pd.DataFrame({"year": [2020, 2022]}))
+    np.testing.assert_allclose(out.ravel(), [-1.0, 1.0])
+
+
+def test_make_context_preprocessor_encodes_all_context_columns():
+    columns = ["year", "month", "n_substances", "dataset_name"]
+    frame = pd.DataFrame({
+        "year": [2020, 2021, 2022, 2023],
+        "month": pd.array([1, 2, 3, 4], "Int8"),
+        "n_substances": pd.array([10, pd.NA, 30, 20], "Int16"),
+        "dataset_name": pd.array(["a", "a", "a", "rare"], "string"),
+    })
+    preprocessor = make_context_preprocessor(columns, min_frequency=2).fit(frame[columns])
+    names = list(preprocessor.get_feature_names_out())
+    assert names == ["year", "month", "n_substances", "missingindicator_n_substances",
+                     "dataset_name_a", "dataset_name_infrequent_sklearn"]
+    out = preprocessor.transform(frame[columns])
+    assert out.shape == (4, 6)
+    assert np.isfinite(out).all()
+    assert out[:, 3].argmax() == 1  # the missing flag marks the row with NA
+    assert out[1, 2] == pytest.approx(0.0)  # NA becomes the median, so its standardised value is the mean
+    assert out[:, 4:].tolist() == [[1, 0], [1, 0], [1, 0], [0, 1]]  # the rare programme shares the infrequent column
+    unseen = preprocessor.transform(frame[columns].assign(dataset_name="new"))
+    assert unseen[:, 4:].tolist() == [[0, 1]] * 4
 
 
 # --- token constants --------------------------------------------------------------------------------

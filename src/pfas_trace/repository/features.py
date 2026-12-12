@@ -27,14 +27,12 @@ FEATURE_TABLE = "pfas_features"
 FACILITY_TOKENS_TABLE = "pfas_facility_tokens"
 
 TARGET_COLUMN = "pfas_sum"
-# Describe a measurement but are not model inputs. `location_id` joins the facility tokens; `dataset_name`,
-# `n_substances` and `month` (the lab protocol and season, published by 26H.DENG from 2026-12) are not inputs yet.
+# Describe a measurement but are not model inputs. `location_id` joins the facility tokens.
 METADATA_COLUMNS = (
     "date", "lat", "lon", "name", "city", "matrix", "unit", "type", "sector", "location_id", "publication_date",
-    "dataset_name", "n_substances", "month",
 )
 # Model inputs that describe the measurement instead of its sources; `feature_columns` leaves them out.
-CONTEXT_COLUMNS = ("year",)
+CONTEXT_COLUMNS = ("year", "month", "n_substances", "dataset_name")
 LOCATION_COLUMN = "name"
 LOCATION_ID_COLUMN = "location_id"
 TOKEN_COLUMNS = (
@@ -72,7 +70,8 @@ class FeatureRepository:
         return [column for column in self.columns() if column not in excluded]
 
     def context_columns(self) -> list[str]:
-        """Context inputs present in the table (`year`); empty for a table published before they existed."""
+        """Context inputs present in the table (`year`, `month`, `n_substances`, `dataset_name`); empty for a table
+        published before they existed."""
         available = set(self.columns())
         return [column for column in CONTEXT_COLUMNS if column in available]
 

@@ -28,6 +28,7 @@ BATCH_SIZE = 8192
 _FAMILIES = {
     frozenset(): "sklearn",
     frozenset({"features"}): "simple_cnn",
+    frozenset({"features", "context"}): "simple_cnn",
     frozenset({"source_grid", "matrix_encoder"}): "source_grid",
     frozenset({"source_grid", "matrix_encoder", "context"}): "source_grid_context",
     frozenset({"facility_tokens", "matrix_encoder", "context"}): "facility_tokens",
@@ -107,6 +108,11 @@ class Champion:
             raise UnsupportedChampion("model logged without a signature: its input columns are unknown")
         return [i.name for i in signature.inputs.inputs]
 
+    def _context(self, frame: pd.DataFrame) -> np.ndarray:
+        """Context columns the preprocessor was fitted on (champions before V5: `year` only)."""
+        context = self.preprocessors["context"]
+        return context.transform(frame[list(context.feature_names_in_)])
+
     def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray | pd.DataFrame:
         """Model inputs of `frame` in the column order of the training notebook of this family (float32, sklearn: columns)."""
         p = self.preprocessors
@@ -114,7 +120,10 @@ class Champion:
             # A DataFrame, not float32: HistGradientBoosting encodes a `matrix` input itself, by value.
             return frame[self.input_names]
         if self.family == "simple_cnn":
-            return p["features"].transform(frame[feature_columns(frame)]).astype(np.float32)
+            parts = [p["features"].transform(frame[feature_columns(frame)])]
+            if "context" in p:
+                parts.append(self._context(frame))
+            return np.column_stack(parts).astype(np.float32)
 
         _, grid = preprocessing.source_grid_columns(feature_columns(frame))
         if self.family == "facility_tokens":
@@ -123,7 +132,7 @@ class Champion:
             parts = [p["source_grid"].transform(frame[grid])]
         parts.append(p["matrix_encoder"].transform(frame["matrix"]))
         if "context" in p:
-            parts.append(p["context"].transform(frame[["year"]].astype("float64")))
+            parts.append(self._context(frame))
         return np.column_stack(parts).astype(np.float32)
 
     def predict(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> pd.DataFrame:

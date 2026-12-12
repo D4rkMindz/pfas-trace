@@ -90,7 +90,8 @@ def _tokens() -> pd.DataFrame:
 
 
 def test_column_constants():
-    assert CONTEXT_COLUMNS == ("year",)
+    assert CONTEXT_COLUMNS == ("year", "month", "n_substances", "dataset_name")
+    assert not {"month", "n_substances", "dataset_name"} & set(METADATA_COLUMNS)
     assert {"location_id", "publication_date"} <= set(METADATA_COLUMNS)
 
 
@@ -104,12 +105,18 @@ def test_feature_columns_exclude_target_metadata_and_context(with_year):
 
 @pytest.mark.parametrize(
     ("with_year", "expected"),
-    [(True, ["year"]), (False, [])],
+    [(True, ["year", "month", "n_substances", "dataset_name"]), (False, ["month", "n_substances", "dataset_name"])],
     ids=["with_year", "without_year"],
 )
 def test_context_columns_lists_only_present_context_columns(with_year, expected):
     repository = FeatureRepository(MemoryStorage({FEATURE_TABLE: _features(with_year)}))
     assert repository.context_columns() == expected
+
+
+def test_context_columns_of_a_table_published_before_the_new_columns_is_only_year():
+    old = _features().drop(columns=["month", "n_substances", "dataset_name"])
+    repository = FeatureRepository(MemoryStorage({FEATURE_TABLE: old}))
+    assert repository.context_columns() == ["year"]
 
 
 def test_source_grid_columns_works_on_feature_columns_of_a_table_with_year_and_location_id():
@@ -154,7 +161,7 @@ def parquet_storage(tmp_path) -> ParquetStorage:
 def test_parquet_feature_repository_columns(parquet_storage):
     repository = FeatureRepository(parquet_storage)
     assert sorted(repository.feature_columns()) == sorted(GRID)
-    assert repository.context_columns() == ["year"]
+    assert repository.context_columns() == ["year", "month", "n_substances", "dataset_name"]
     assert source_grid_columns(repository.feature_columns())[1] == GRID
 
 

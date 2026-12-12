@@ -8,9 +8,11 @@ Every model implements the small interface the shared training loop in
   (the term that is optimised); the other entries are logged per epoch
 - `forward(x)` returns only the prediction, so MLflow's pyfunc flavour serves it as is
 
-A hurdle model with `n_chemicals` > 0 predicts each chemical (`p_chemical`, `level_chemical`); its prediction is their
-sum over all chemicals (`panel_sum`). It trains on targets of `1 + n_chemicals` columns: log1p(pfas_sum), then the
-log1p value of each chemical, NaN where the sample's lab did not analyse it.
+A hurdle model with `n_chemicals` > 0 predicts each chemical: `p_chemical` (detected, if analysed), `level_chemical`
+(log1p value, if detected) and `panel_chemical` (the chance that a lab analyses it at that place: the expected panel).
+Its prediction is the sum over the expected panel (`panel_sum` of panel_chemical * p_chemical), what a typical lab
+there would measure. It trains on targets of `1 + n_chemicals` columns: log1p(pfas_sum), then the log1p value of
+each chemical, NaN where the sample's lab did not analyse it; a row without any chemical has an unknown panel.
 """
 from collections.abc import Sequence
 
@@ -23,6 +25,11 @@ def _weighted_mean(values: torch.Tensor, weight: torch.Tensor | None) -> torch.T
     if weight is None:
         return values.mean()
     return (values * weight).sum() / weight.sum().clamp_min(1e-12)
+
+
+def _log_odds(rate: float | Sequence[float], width: int) -> torch.Tensor:
+    rate = torch.as_tensor(rate, dtype=torch.float32).clamp(1e-4, 1 - 1e-4).expand(width)
+    return torch.log(rate / (1 - rate))
 
 
 def panel_sum(
@@ -74,31 +81,40 @@ class HurdleRegressor(RegressionCNN):
         nonzero_rate: float | Sequence[float],
         nonzero_level: float | Sequence[float],
         n_chemicals: int = 0,
+        panel_rate: float | Sequence[float] = 0.5,
     ) -> None:
-        """One pair of heads, or one per chemical; the rate and level are scalars or one per chemical."""
+        """One pair of heads, or per chemical a pair plus the panel head; the rates and the level are scalars or one
+        per chemical."""
         self.n_chemicals = n_chemicals
         width = max(n_chemicals, 1)
         self.nonzero_head = nn.Linear(in_units, width)
         self.level_head = nn.Linear(in_units, width)
 
         # Data-driven start: logit = log-odds of a non-zero measurement, level = mean non-zero level.
-        rate = torch.as_tensor(nonzero_rate, dtype=torch.float32).clamp(1e-4, 1 - 1e-4).expand(width)
         with torch.no_grad():
-            self.nonzero_head.bias.copy_(torch.log(rate / (1 - rate)))
+            self.nonzero_head.bias.copy_(_log_odds(nonzero_rate, width))
             self.level_head.bias.copy_(torch.as_tensor(nonzero_level, dtype=torch.float32).expand(width))
+        if n_chemicals:
+            self.panel_head = nn.Linear(in_units, width)
+            with torch.no_grad():
+                self.panel_head.bias.copy_(_log_odds(panel_rate, width))
 
     def _hurdle_outputs(self, hidden: torch.Tensor) -> dict[str, torch.Tensor]:
         logit = self.nonzero_head(hidden)
         level = self.level_head(hidden)
         p_nonzero = torch.sigmoid(logit)
         if self.n_chemicals:
-            prediction, p_any = panel_sum(p_nonzero, level)
+            panel_logit = self.panel_head(hidden)
+            panel = torch.sigmoid(panel_logit)
+            prediction, p_any = panel_sum(panel * p_nonzero, level)
             return {
                 "prediction": prediction,
                 "p_nonzero": p_any,
                 "logit_chemical": logit,
                 "level_chemical": level,
                 "p_chemical": p_nonzero,
+                "panel_logit_chemical": panel_logit,
+                "panel_chemical": panel,
             }
         logit, level, p_nonzero = logit.squeeze(-1), level.squeeze(-1), p_nonzero.squeeze(-1)
         return {
@@ -139,24 +155,30 @@ class HurdleRegressor(RegressionCNN):
         target: torch.Tensor,
         weight: torch.Tensor | None,
     ) -> dict[str, torch.Tensor]:
-        """The hurdle terms per analysed chemical, plus the MSE of the sum over each sample's own panel; a sample
-        whose panel is unknown (no chemical analysed) adds nothing."""
+        """The hurdle terms per analysed chemical, the panel term (which chemicals the lab analysed) and the MSE of the
+        sum over each sample's own panel; a sample whose panel is unknown (no chemical analysed) adds nothing."""
         y, values = target[:, 0], target[:, 1:]
         analysed = ~torch.isnan(values)
         values = torch.nan_to_num(values)
         detected = analysed & (values > 0)
         row_weight = torch.ones_like(y) if weight is None else weight
+        known = analysed.any(dim=1) * row_weight
         bce = _weighted_mean(
             F.binary_cross_entropy_with_logits(outputs["logit_chemical"], detected.float(), reduction="none"),
             analysed * row_weight[:, None],
         )
         level_mse = _weighted_mean((outputs["level_chemical"] - values) ** 2, detected * row_weight[:, None])
+        panel_bce = _weighted_mean(
+            F.binary_cross_entropy_with_logits(outputs["panel_logit_chemical"], analysed.float(), reduction="none"),
+            known[:, None].expand_as(analysed),
+        )
         own, _ = panel_sum(outputs["p_chemical"], outputs["level_chemical"], analysed)
-        mse = _weighted_mean((own - y) ** 2, analysed.any(dim=1) * row_weight)
+        mse = _weighted_mean((own - y) ** 2, known)
         return {
-            "loss": bce + self.level_loss_weight * level_mse + self.prediction_loss_weight * mse,
+            "loss": bce + self.level_loss_weight * level_mse + panel_bce + self.prediction_loss_weight * mse,
             "bce": bce,
             "level_mse": level_mse,
+            "panel_bce": panel_bce,
             "mse": mse,
         }
 
@@ -172,8 +194,8 @@ class Simple1DCNN(HurdleRegressor):
     Input `x` has `n_features + n_context` columns: the conv stack sees the first `n_features`, the last
     `n_context` (standardised context columns) join the head after pooling.
 
-    With `n_chemicals` > 0 the head ends in the hurdle heads of `HurdleRegressor`, one pair per chemical, started
-    at `nonzero_rate` and `nonzero_level` (one value per chemical). Otherwise it predicts the sum with MSE.
+    With `n_chemicals` > 0 the head ends in the per-chemical heads of `HurdleRegressor`, started at `nonzero_rate`,
+    `nonzero_level` and `panel_rate` (one value per chemical). Otherwise it predicts the sum with MSE.
     """
 
     def __init__(
@@ -186,6 +208,7 @@ class Simple1DCNN(HurdleRegressor):
         n_chemicals: int = 0,
         nonzero_rate: float | Sequence[float] = 0.28,
         nonzero_level: float | Sequence[float] = 2.9,
+        panel_rate: float | Sequence[float] = 0.5,
     ):
         super().__init__()
         self.n_features = n_features
@@ -211,7 +234,7 @@ class Simple1DCNN(HurdleRegressor):
         self.pool = nn.AdaptiveAvgPool1d(1)
         head: list[nn.Module] = [nn.Flatten(), nn.Linear(in_channels + n_context, 64), nn.ReLU(), nn.Dropout(dropout)]
         if n_chemicals:
-            self._build_hurdle_heads(64, nonzero_rate, nonzero_level, n_chemicals)
+            self._build_hurdle_heads(64, nonzero_rate, nonzero_level, n_chemicals, panel_rate)
         else:
             head.append(nn.Linear(64, 1))
         self.head = nn.Sequential(*head)
@@ -275,6 +298,7 @@ class OptimizedCNN(HurdleRegressor):
         level_loss_weight: float = 1.0,
         n_context: int = 0,
         n_chemicals: int = 0,
+        panel_rate: float | Sequence[float] = 0.5,
     ):
         super().__init__()
         self.n_sources = n_sources
@@ -308,7 +332,7 @@ class OptimizedCNN(HurdleRegressor):
             ]
             in_units = units
         self.trunk = nn.Sequential(*trunk)
-        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, n_chemicals)
+        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, n_chemicals, panel_rate)
 
     def outputs(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         n_grid = self.n_sources * self.n_source_features

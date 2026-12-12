@@ -92,6 +92,7 @@ class HurdleTransformer(HurdleRegressor):
         nonzero_level: float | Sequence[float] = 2.9,
         level_loss_weight: float = 1.0,
         n_chemicals: int = 0,
+        panel_rate: float | Sequence[float] = 0.5,
     ):
         super().__init__()
         self.n_context = n_context
@@ -116,7 +117,7 @@ class HurdleTransformer(HurdleRegressor):
             trunk += [nn.Linear(in_units, units), nn.GELU(), nn.Dropout(dropout)]
             in_units = units
         self.trunk = nn.Sequential(*trunk)
-        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, n_chemicals)
+        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, n_chemicals, panel_rate)
 
     def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
         """(tokens (batch, T, d_model), padding mask (batch, T) with True = empty slot, or None)."""

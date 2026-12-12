@@ -91,11 +91,15 @@ def serving_check(run_id: str, storage: TableStorage | None = None, champion: Ch
     naive = lambda s: s.dt.tz_convert(None) if s.dt.tz is not None else s  # noqa: E731
     features["date"], logged["date"] = naive(features["date"]), naive(logged["date"])
     logged = logged.astype({"lat": features["lat"].dtype, "lon": features["lon"].dtype})
-    rows = features.merge(logged[[*keys, "y_pred"]], on=keys)
+    rows = features.merge(logged[keys].drop_duplicates(), on=keys)
     if rows.empty:
         raise ValueError(f"No feature rows match the test rows of run {run_id}")
     out = champion.predict(rows, FacilityTokenRepository(storage).tokens())
-    return float(np.max(np.abs(out["prediction"].to_numpy() - rows["y_pred"].to_numpy())))
+    # A key can hold several measurements whose context (programme, compound count) differs, so a row-to-row join
+    # would pair them crosswise: compare the mean prediction per key.
+    served = rows[keys].assign(y_pred=out["prediction"].to_numpy()).groupby(keys)["y_pred"].mean()
+    expected = logged.groupby(keys)["y_pred"].mean().reindex(served.index)
+    return float((served - expected).abs().max(skipna=False))
 
 
 def promote(run_id: str, name: str, alias: str, storage: TableStorage | None = None) -> str:

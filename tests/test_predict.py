@@ -63,6 +63,27 @@ def test_serving_check_across_backend_dtypes(env):
     assert predict.serving_check(run_id, storage=storage, champion=Champion.load(name, "champion")) < predict.SERVING_TOLERANCE
 
 
+def test_serving_check_with_two_measurements_of_one_key(env):
+    import mlflow
+    from pfas_trace.model.training import log_test_predictions
+    storage, _, _ = env
+    name, run_id = train_champion("source_grid_context", context_columns=["year", "month", "n_substances", "dataset_name"])
+    champion = Champion.load(name, "champion")
+    keys = ["name", "date", "lat", "lon", "matrix"]
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    test_rows = fake_features().merge(logged[keys], on=keys)
+    # the same station, day and matrix measured again by another programme with another compound count
+    twin = test_rows.iloc[[0]].assign(n_substances=pd.array([99], dtype="Int16"), dataset_name="other")
+    both = pd.concat([test_rows, twin], ignore_index=True)
+    pred = champion.predict(both, fake_tokens())["prediction"].to_numpy()
+    assert abs(pred[0] - pred[-1]) > predict.SERVING_TOLERANCE  # the twin really gets another prediction
+    storage.write_table(FEATURE_TABLE, pd.concat([fake_features(), twin], ignore_index=True))
+    with mlflow.start_run(run_id=run_id):
+        log_test_predictions(both[keys].assign(y_pred=pred))
+    assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
+
+
 def test_serving_check_of_unregistered_run(env):
     import mlflow
     storage, _, _ = env

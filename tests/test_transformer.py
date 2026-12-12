@@ -290,3 +290,21 @@ def test_transformer_eval_is_deterministic(make_model, make_inputs):
         first, second = model.outputs(x), model.outputs(x)
     for key in (*OUTPUT_KEYS, "cls_attention"):
         torch.testing.assert_close(first[key], second[key], msg=key)
+
+
+@pytest.mark.parametrize(("make_model", "make_inputs"), [
+    pytest.param(lambda: _optimized_model(n_chemicals=3), lambda: _source_inputs(6), id="optimized_source"),
+    pytest.param(lambda: _facility_model(n_chemicals=3), lambda: _facility_inputs([4, 2, 0, 1, 3, 4]), id="facility"),
+])
+def test_transformer_with_per_chemical_heads_trains_on_the_analysed_chemicals(make_model, make_inputs):
+    model = make_model().train()
+    values = torch.tensor([[0.0, 1.5, float("nan")]] * 6)
+    target = torch.cat([torch.log1p(torch.expm1(torch.nan_to_num(values)).sum(dim=1))[:, None], values], dim=1)
+
+    out = model.outputs(make_inputs())
+    model.loss_terms(out, target)["loss"].backward()
+
+    assert out["p_chemical"].shape == (6, 3) and out["prediction"].shape == (6,)
+    assert out["cls_attention"].shape[0] == 6
+    assert model.level_head.weight.grad[1].abs().sum() > 0
+    assert model.level_head.weight.grad[2].abs().sum() == 0

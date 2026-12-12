@@ -58,3 +58,36 @@ def test_fit_and_log_sets_model_family_tag(mlflow_experiment, tags, expected_fam
 
     run = mlflow.get_run(result.run_id)
     assert run.data.tags["model_family"] == expected_family
+
+
+def _tiny_fit(config, fit=None):
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, encoder_channels=(4,), hidden_units=(8,))
+    return fit_and_log(model, fit or _split(16, 0), _split(8, 1), _split(8, 2), config, run_name="refit-test")
+
+
+def test_refit_on_val_trains_on_fit_and_val_rows(mlflow_experiment):
+    config = TrainConfig(max_epochs=3, patience=3, batch_size=8, eval_batch_size=64, refit_on_val=True)
+
+    result = _tiny_fit(config)
+
+    assert result.metrics["refit_epochs"] == result.metrics["best_epoch"]
+    assert "best_fit_rmse" in result.metrics and "fit_gap" in result.metrics
+    assert mlflow.get_run(result.run_id).data.params["n_refit_rows"] == "24"
+
+
+def test_refit_on_val_rejects_sample_weights(mlflow_experiment):
+    fit = _split(16, 0)
+    fit.weight = np.ones(16, dtype=np.float32)
+    config = TrainConfig(max_epochs=1, patience=1, batch_size=8, refit_on_val=True)
+
+    with pytest.raises(ValueError):
+        _tiny_fit(config, fit)
+
+
+def test_fit_gap_without_refit(mlflow_experiment):
+    config = TrainConfig(max_epochs=1, patience=1, batch_size=8, eval_batch_size=64)
+
+    metrics = _tiny_fit(config).metrics
+
+    assert metrics["fit_gap"] == pytest.approx(metrics["best_val_rmse"] - metrics["best_fit_rmse"])
+    assert "refit_epochs" not in metrics

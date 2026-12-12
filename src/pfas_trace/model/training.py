@@ -69,6 +69,9 @@ class TrainConfig:
     optimizer: Literal["adam", "adamw"] = "adam"
     scheduler: Literal["none", "onecycle"] = "none"
     grad_clip_norm: float | None = None
+    # After early stopping, retrain from the initial weights on fit + val for best_epoch epochs; only that
+    # model is evaluated on test, logged and returned.
+    refit_on_val: bool = False
     seed: int = 42
 
 
@@ -229,6 +232,46 @@ def _make_scheduler(optimizer: torch.optim.Optimizer, config: TrainConfig, steps
     return None
 
 
+def _train_epoch(
+    model: RegressionCNN,
+    X: torch.Tensor,
+    y: torch.Tensor,
+    w: torch.Tensor | None,
+    optimizer: torch.optim.Optimizer,
+    scheduler,
+    config: TrainConfig,
+    generator: torch.Generator,
+    max_grad_norm: float,
+) -> tuple[dict[str, torch.Tensor], torch.Tensor, int, int]:
+    """One pass over the rows in random batches; returns (loss term sums, grad norm sum, rows seen, batches)."""
+    model.train()
+    term_sums: dict[str, torch.Tensor] = {}
+    grad_norm_sum = torch.zeros((), device=X.device)
+    n_seen = 0
+    n_batches = 0
+    order = torch.randperm(len(X), generator=generator).to(X.device)
+    for begin in range(0, len(X), config.batch_size):
+        index = order[begin:begin + config.batch_size]
+        if len(index) < 2:
+            continue
+        out = model.outputs(X[index])
+        terms = model.loss_terms(out, y[index], w[index] if w is not None else None)
+
+        optimizer.zero_grad(set_to_none=True)
+        terms["loss"].backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+        optimizer.step()
+        if scheduler is not None:
+            scheduler.step()
+
+        for key, value in terms.items():
+            term_sums[key] = term_sums.get(key, 0.0) + value.detach() * len(index)
+        grad_norm_sum += grad_norm.detach()
+        n_seen += len(index)
+        n_batches += 1
+    return term_sums, grad_norm_sum, n_seen, n_batches
+
+
 def fit_and_log(
     model: RegressionCNN,
     fit: Split,
@@ -255,9 +298,16 @@ def fit_and_log(
         description: Run description shown in the MLflow UI.
         preprocessors: Fitted objects needed to rebuild the inputs, saved as joblib artifacts.
         input_columns: Names of the model input columns, logged with the scaler statistics.
+
+    The summary metrics include `best_fit_rmse` and `fit_gap` (validation minus fit RMSE of the kept model).
+    With `config.refit_on_val` the model is retrained on fit + val rows for `best_epoch` epochs after early
+    stopping (not with sample weights); epoch history and `best_*` metrics still describe the first stage.
     """
+    if config.refit_on_val and fit.weight is not None:
+        raise ValueError("refit_on_val does not support sample weights")
     device = pick_device()
     model = model.to(device)
+    initial_state = copy.deepcopy(model.state_dict())
     generator = torch.Generator().manual_seed(config.seed)
 
     X_fit = torch.from_numpy(fit.X).to(device)
@@ -309,34 +359,11 @@ def fit_and_log(
         run_start = time.perf_counter()
 
         for epoch in range(1, config.max_epochs + 1):
-            model.train()
-            term_sums: dict[str, torch.Tensor] = {}
-            grad_norm_sum = torch.zeros((), device=device)
-            n_seen = 0
-            n_batches = 0
-
             _sync(device)
             epoch_start = time.perf_counter()
-            order = torch.randperm(len(fit), generator=generator).to(device)
-            for begin in range(0, len(fit), config.batch_size):
-                index = order[begin:begin + config.batch_size]
-                if len(index) < 2:
-                    continue
-                out = model.outputs(X_fit[index])
-                terms = model.loss_terms(out, y_fit[index], w_fit[index] if w_fit is not None else None)
-
-                optimizer.zero_grad(set_to_none=True)
-                terms["loss"].backward()
-                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
-                optimizer.step()
-                if scheduler is not None:
-                    scheduler.step()
-
-                for key, value in terms.items():
-                    term_sums[key] = term_sums.get(key, 0.0) + value.detach() * len(index)
-                grad_norm_sum += grad_norm.detach()
-                n_seen += len(index)
-                n_batches += 1
+            term_sums, grad_norm_sum, n_seen, n_batches = _train_epoch(
+                model, X_fit, y_fit, w_fit, optimizer, scheduler, config, generator, max_grad_norm,
+            )
             _sync(device)
             train_seconds = time.perf_counter() - epoch_start
 
@@ -378,6 +405,27 @@ def fit_and_log(
         total_train_seconds = time.perf_counter() - run_start
         model.load_state_dict(best_state)
 
+        # The over-fitting check: validation minus fit RMSE of the kept model.
+        best_fit_rmse = regression_metrics(
+            fit.y, _evaluate(model, X_fit, y_fit, config.eval_batch_size).outputs["prediction"]
+        )["rmse"]
+
+        refit_metrics: dict[str, float] = {}
+        if config.refit_on_val:
+            model.load_state_dict(initial_state)
+            X_all, y_all = torch.cat([X_fit, X_val]), torch.cat([y_fit, y_val])
+            mlflow.log_param("n_refit_rows", len(X_all))
+            optimizer = _make_optimizer(model, config)
+            # The OneCycle schedule keeps its max_epochs length, so stopping after best_epoch epochs
+            # repeats stage 1's learning-rate path.
+            scheduler = _make_scheduler(optimizer, config, _steps_per_epoch(len(X_all), config.batch_size))
+            for epoch in range(1, best_epoch + 1):
+                term_sums, _, n_seen, _ = _train_epoch(
+                    model, X_all, y_all, None, optimizer, scheduler, config, generator, max_grad_norm,
+                )
+                mlflow.log_metric("refit_train_loss", float(term_sums["loss"]) / n_seen, step=epoch)
+            refit_metrics["refit_epochs"] = best_epoch
+
         test_eval = _evaluate(model, X_test, y_test, config.eval_batch_size)
         test_metrics = _split_metrics(test_eval, test, prefix="")
         # Same keys as the baseline runs: rmse, mae, r2 (+ auc, f1, rmse_<matrix>) on the test split.
@@ -387,6 +435,9 @@ def fit_and_log(
             **test_metrics,
             "best_epoch": best_epoch,
             "best_val_rmse": best_val_rmse,
+            "best_fit_rmse": best_fit_rmse,
+            "fit_gap": best_val_rmse - best_fit_rmse,
+            **refit_metrics,
             "epochs_trained": len(history),
             "total_train_time_s": total_train_seconds,
             "mean_epoch_time_s": float(np.mean([h["epoch_time_s"] for h in history])),

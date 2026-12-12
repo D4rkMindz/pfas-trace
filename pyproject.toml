@@ -26,6 +26,7 @@ dependencies = [
     "s3fs>=2025.1",
     "scikit-learn>=1.9.1",
     "seaborn>=0.13.2",
+    "threadpoolctl>=3.7.0",
     "torch>=2.14.1",
     "universal-pathlib>=0.3",
     "uvicorn[standard]>=0.32",

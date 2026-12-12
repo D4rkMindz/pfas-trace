@@ -19,6 +19,7 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.metrics import roc_auc_score, root_mean_squared_error
 from sklearn.model_selection import GroupKFold
+from threadpoolctl import threadpool_limits
 
 SAMPLE_ID_COLUMN = "sample_id"
 PANEL_COLUMN = "n_substances"
@@ -26,6 +27,9 @@ PANEL_COLUMN = "n_substances"
 MIN_RATE = 0.8
 # The boosting settings of notebook 01, for the per-chemical parts and the decision layer.
 HGB_PARAMS = dict(random_state=42, max_iter=200, learning_rate=0.1, max_leaf_nodes=31, early_stopping=True)
+# Below this many rows one thread is faster: each of the ~400 small boosting models pays the thread pool's start-up
+# (one map click took 2.3 s on all threads, 0.37 s on one; the two meet near 4,000 rows on an M4 Max).
+ONE_THREAD_ROWS = 2_000
 
 
 def known_panel(frame: pd.DataFrame) -> np.ndarray:
@@ -197,7 +201,9 @@ class PerChemicalHGB(BaseEstimator, RegressorMixin):
         """The per-chemical parts (`panel_chemical`, `p_chemical`, `level_chemical`), the served `prediction` and
         `p_nonzero`, like the outputs of the torch models."""
         keys = ("panel_chemical", "p_chemical", "level_chemical")
-        out = {key: np.column_stack([_predict_part(parts[i], X) for parts in self.parts_]) for i, key in enumerate(keys)}
+        with threadpool_limits(1 if len(X) < ONE_THREAD_ROWS else None, user_api="openmp"):
+            out = {key: np.column_stack([_predict_part(parts[i], X) for parts in self.parts_])
+                   for i, key in enumerate(keys)}
         out["prediction"], out["p_nonzero"] = served_sum(out)
         return out
 

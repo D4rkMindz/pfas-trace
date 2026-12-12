@@ -1,9 +1,13 @@
 """Tests for the per-chemical targets and the green rule."""
+import contextlib
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from pfas_trace.model import chemicals as chemicals_module
 from pfas_trace.model.chemicals import (
+    ONE_THREAD_ROWS,
     GreenDecision,
     PerChemicalHGB,
     chemical_metrics,
@@ -115,6 +119,19 @@ def test_per_chemical_hgb_learns_panel_detection_and_value_and_serves_their_sum(
     assert out["level_chemical"][:, 1].tolist() == pytest.approx([1.0, 1.0])
     np.testing.assert_allclose(out["prediction"], served_sum(out)[0])
     np.testing.assert_allclose(model.predict(np.array([[-1.0], [1.0]])), out["prediction"])
+
+
+def test_per_chemical_hgb_scores_small_batches_on_one_thread(monkeypatch):
+    x, Y = _per_chemical_data()
+    model = PerChemicalHGB(chemicals=["A", "B", "C"], min_rows=20).fit(x, Y)
+    limits = []
+    monkeypatch.setattr(chemicals_module, "threadpool_limits",
+                        lambda limit, user_api: limits.append((limit, user_api)) or contextlib.nullcontext())
+
+    model.outputs(x[:1])  # a map click
+    model.outputs(np.zeros((ONE_THREAD_ROWS, 1)))  # a batch
+
+    assert limits == [(1, "openmp"), (None, "openmp")]
 
 
 def test_per_chemical_hgb_without_enough_rows_is_the_panel_only_baseline():

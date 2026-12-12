@@ -11,7 +11,7 @@ from mlflow import MlflowClient
 
 from pfas_trace.model.serving import Champion
 from pfas_trace.repository.features import FEATURE_TABLE, FacilityTokenRepository, FeatureRepository
-from pfas_trace.repository.predictions import PredictionRepository
+from pfas_trace.repository.predictions import SUBSTANCE_PREDICTION_COLUMNS, PredictionRepository
 from pfas_trace.storage.base import TableNotFound, TableStorage
 
 log = logging.getLogger(__name__)
@@ -21,23 +21,55 @@ _KEY = ["location_id", "matrix", "year"]
 
 def score_all(features: pd.DataFrame, tokens: pd.DataFrame, champion: Champion, features_version: str) -> pd.DataFrame:
     """The §5.1 table: one row per unique (location_id, matrix, year) of `features`."""
+    return score_with_chemicals(features, tokens, champion, features_version)[0]
+
+
+def score_with_chemicals(
+    features: pd.DataFrame, tokens: pd.DataFrame, champion: Champion, features_version: str
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The §5.1 table and the per-chemical table (one row per key and chemical; empty for a champion of the sum)."""
     frame = features.drop_duplicates(_KEY).reset_index(drop=True)
-    out = champion.predict(frame, tokens)
-    result = frame[_KEY].astype({"location_id": "int64", "year": "int64"})
-    for col in ("prediction", "value", "low", "high", "p_nonzero"):  # NaN p_nonzero (exported graph) stays null
-        result[col] = out[col].to_numpy(dtype="float64")
+    outputs = champion.outputs(frame, tokens)
+    out = champion.predict(frame, tokens, outputs)
+    keys = frame[_KEY].astype({"location_id": "int64", "year": "int64"})
+    result = keys.copy()
+    # NaN p_nonzero (exported graph) and p_present (no green label) stay null.
+    for col in ("prediction", "value", "low", "high", "p_nonzero", "p_present"):
+        result[col] = out[col].to_numpy(dtype="float64") if col in out else np.nan
+    result["present"] = out["present"].astype("boolean") if "present" in out else pd.array([pd.NA] * len(out), "boolean")
     result["model_version"] = champion.version
     result["features_version"] = features_version
-    return result
+
+    chemicals = champion.chemical_predictions(outputs)
+    if chemicals is None:
+        return result, _no_chemicals()
+    # The key columns repeated per chemical; the matrix as a category, so 25 million rows stay small.
+    rows = chemicals.pop("row").to_numpy()
+    chemical_keys = keys.astype({"matrix": "category"}).iloc[rows].reset_index(drop=True)
+    chemicals = pd.concat([chemical_keys, chemicals], axis=1)
+    chemicals["model_version"] = pd.Categorical([champion.version] * len(chemicals))
+    chemicals["features_version"] = pd.Categorical([features_version] * len(chemicals))
+    return result, chemicals
+
+
+def _no_chemicals() -> pd.DataFrame:
+    """The per-chemical table of a champion of the sum: empty, with the column types of a full one (BigQuery cannot
+    load a column without a type)."""
+    types = dict(zip(SUBSTANCE_PREDICTION_COLUMNS, (
+        "int64", "string", "int64", "string", "float32", "float32", "float32", "string", "string")))
+    return pd.DataFrame({column: pd.Series(dtype=dtype) for column, dtype in types.items()})
 
 
 def run_once(storage: TableStorage, predictions: PredictionRepository, champion: Champion) -> int:
-    """Score the current features and replace pfas_predictions; returns the row count."""
+    """Score the current features and replace pfas_predictions and pfas_substance_predictions; returns the row count
+    of pfas_predictions."""
     version = storage.version(FEATURE_TABLE)
     features = FeatureRepository(storage).features()
     tokens = FacilityTokenRepository(storage).tokens()
-    table = score_all(features, tokens, champion, version)  # scored fully before the write: no partial output
+    # Scored fully before the writes: no partial output.
+    table, chemicals = score_with_chemicals(features, tokens, champion, version)
     predictions.write(table)
+    predictions.write_substances(chemicals)
     log.info("Wrote %d predictions (model %s, features %s)", len(table), champion.version, version)
     return len(table)
 

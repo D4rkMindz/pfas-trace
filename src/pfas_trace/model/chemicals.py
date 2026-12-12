@@ -139,7 +139,8 @@ class GreenDecision:
     def fit(self, outputs, matrix, year, detected: np.ndarray, groups: Sequence) -> "GreenDecision":
         Z = self.features(outputs, matrix, year)
         out_of_fold = np.zeros(len(Z))
-        for fit_rows, score_rows in GroupKFold(n_splits=self.n_folds).split(Z, groups=groups):
+        n_folds = min(self.n_folds, len(set(groups)))
+        for fit_rows, score_rows in GroupKFold(n_splits=n_folds).split(Z, groups=groups):
             model = HistGradientBoostingClassifier(**HGB_PARAMS).fit(Z[fit_rows], detected[fit_rows])
             out_of_fold[score_rows] = model.predict_proba(Z[score_rows])[:, 1]
         self.threshold, self.both_80 = pick_threshold(out_of_fold, detected)

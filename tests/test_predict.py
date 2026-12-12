@@ -6,7 +6,7 @@ from helpers import fake_features, fake_tokens, train_champion
 from pfas_trace import predict
 from pfas_trace.model import Champion
 from pfas_trace.repository.features import FACILITY_TOKENS_TABLE, FEATURE_TABLE
-from pfas_trace.repository.predictions import PREDICTION_COLUMNS, PredictionRepository
+from pfas_trace.repository.predictions import PREDICTION_COLUMNS, SUBSTANCE_PREDICTION_COLUMNS, PredictionRepository
 from pfas_trace.storage.factory import get_storage
 
 
@@ -100,3 +100,26 @@ def test_promote_registers_the_run_model_and_moves_the_alias(env):
     version = predict.promote(run_id, name, "champion", storage=storage)
     assert version == "2"
     assert Champion.load(name, "champion").run_id == run_id
+
+
+def test_a_per_chemical_champion_scores_its_label_and_every_chemical_per_key():
+    name, _ = train_champion("source_grid", chemicals=True)
+    champion = Champion.load(name, "champion")
+
+    table, chemicals = predict.score_with_chemicals(fake_features(), fake_tokens(), champion, "v1")
+
+    assert table["present"].notna().all() and table["p_present"].between(0, 1).all()
+    assert list(chemicals.columns) == list(SUBSTANCE_PREDICTION_COLUMNS)
+    per_key = chemicals.astype({"matrix": str}).groupby(["location_id", "matrix", "year"])["substance"].apply(list)
+    assert len(per_key) == len(table) and per_key.map(lambda names: sorted(names) == ["PFOA", "PFOS"]).all()
+    assert (chemicals["features_version"] == "v1").all() and (chemicals["model_version"] == "1").all()
+
+
+def test_run_once_writes_both_tables_and_an_empty_chemical_table_for_a_champion_of_the_sum(env):
+    storage, repo, (name, _) = env
+
+    predict.run_once(storage, repo, Champion.load(name, "champion"))
+
+    assert repo.predictions()["present"].isna().all()
+    chemicals = repo.substance_predictions()
+    assert chemicals.empty and list(chemicals.columns) == list(SUBSTANCE_PREDICTION_COLUMNS)

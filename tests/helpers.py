@@ -12,6 +12,7 @@ from mlflow.models import infer_signature
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 from pfas_trace.model import preprocessing, training
+from pfas_trace.model.chemicals import PerChemicalHGB, chemical_rates
 from pfas_trace.model.cnn import OptimizedCNN, Simple1DCNN
 from pfas_trace.model.training import Split, TrainConfig, fit_and_log
 from pfas_trace.model.transformer import FacilityTransformer, OptimizedSourceTransformer
@@ -24,7 +25,9 @@ SKOPS_TRUSTED = [
     "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
     "functools.partial",
     "sklearn.utils.validation.check_array",
+    "pfas_trace.model.chemicals.PerChemicalHGB",
 ]
+CHEMICALS = ("PFOA", "PFOS")
 
 
 def fake_features() -> pd.DataFrame:
@@ -61,9 +64,17 @@ def fake_tokens() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _split(X, frame) -> Split:
-    return Split(X=X.astype(np.float32), y=preprocessing.log_target(frame),
-                 matrix=frame["matrix"].to_numpy(), frame=frame)
+def fake_chemical_targets(frame: pd.DataFrame) -> np.ndarray:
+    """PFOA holds the whole sum, PFOS is analysed but never detected; NaN where `n_substances` is unknown."""
+    y = np.column_stack([preprocessing.log_target(frame), np.zeros(len(frame))]).astype(np.float32)
+    y[frame["n_substances"].isna().to_numpy()] = np.nan
+    return y
+
+
+def _split(X, frame, chemicals: bool = False) -> Split:
+    return Split(X=X.astype(np.float32) if isinstance(X, np.ndarray) else X, y=preprocessing.log_target(frame),
+                 matrix=frame["matrix"].to_numpy(), frame=frame,
+                 y_chemicals=fake_chemical_targets(frame) if chemicals else None)
 
 
 def _log_exported_model(model, example, name) -> None:
@@ -72,13 +83,14 @@ def _log_exported_model(model, example, name) -> None:
 
 def train_champion(family: str, name: str | None = None, with_matrix: bool = False, pickled: bool = True,
                    signed: bool = True, transformer: bool = False,
-                   context_columns: Sequence[str] = ("year",)) -> tuple[str, str]:
+                   context_columns: Sequence[str] = ("year",), chemicals: bool = False) -> tuple[str, str]:
     """Train and log one tiny model of `family`, register it, set alias `champion`; returns (name, run_id).
 
     `with_matrix=True` (sklearn only) logs a model whose signature has a `matrix` input.
     `transformer=True` (source_grid_context only) trains an OptimizedSourceTransformer instead of the OptimizedCNN.
     `context_columns` are the inputs of the context preprocessor; the simple_cnn family only gets a context for more
     than year.
+    `chemicals=True` (sklearn and source_grid) trains a per-chemical model of `CHEMICALS` with its green decision.
     """
     frame, tokens = fake_features(), fake_tokens()
     features = [c for c in frame.columns if c.endswith(tuple(preprocessing.SOURCE_FEATURE_SUFFIXES))]
@@ -88,7 +100,24 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
     name = name or f"champion-{uuid.uuid4().hex[:8]}"
     mlflow.set_experiment("serving-tests")
 
-    if family == "sklearn":
+    if family == "sklearn" and chemicals:
+        def inputs(df):
+            return df[features].assign(matrix=pd.Categorical(df["matrix"], categories=list(MATRICES)))
+        model = PerChemicalHGB(CHEMICALS, min_rows=5).fit(inputs(fit_df), fake_chemical_targets(fit_df))
+        val, test = _split(inputs(val_df), val_df, chemicals=True), _split(inputs(test_df), test_df, chemicals=True)
+        val_out, test_out = model.outputs(val.X), model.outputs(test.X)
+        decision = training.fit_green_decision(val_out, val, list(MATRICES))
+        _, columns, table = training.chemical_evaluation(test_out, test, decision, CHEMICALS)
+        pred = test_out["prediction"]
+        with mlflow.start_run() as run:
+            mlflow.sklearn.log_model(model, name="model", signature=infer_signature(test.X, pred),
+                                     skops_trusted_types=SKOPS_TRUSTED)
+            frame_out = test_df[["name", "date", "lat", "lon", "matrix", "pfas_sum"]].reset_index(drop=True)
+            training.log_test_predictions(pd.concat(
+                [frame_out.assign(y_true=test.y, y_pred=pred, residual=pred - test.y), columns], axis=1))
+            training.log_chemical_artifacts(decision, table)
+        run_id = run.info.run_id
+    elif family == "sklearn":
         def inputs(df):
             X = df[features]
             if with_matrix:
@@ -141,10 +170,12 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
                                                    year_edges=year_edges, n_context=n_context, d_model=8, n_heads=2,
                                                    n_layers=1, ffn_dim=16, hidden_units=(8,))
             else:
+                rates = chemical_rates(fake_chemical_targets(fit_df)) if chemicals else (0.28, 2.9, 0.5)
                 model = OptimizedCNN(len(sources), matrix_encoder.n_indices,
                                      n_context=n_context if use_context else 0,
                                      n_source_features=n_source_features, encoder_channels=(4,), source_embedding_dim=4, matrix_embedding_dim=2,
-                                     hidden_units=(8,))
+                                     hidden_units=(8,), chemicals=CHEMICALS if chemicals else (),
+                                     nonzero_rate=rates[0], nonzero_level=rates[1], panel_rate=rates[2])
             preprocessors = {"source_grid": gp, "matrix_encoder": matrix_encoder}
             if use_context:
                 preprocessors["context"] = context
@@ -160,8 +191,8 @@ def train_champion(family: str, name: str | None = None, with_matrix: bool = Fal
             raise ValueError(family)
         # fit_and_log logs pickle (keeps `outputs`); pickled=False logs an exported graph (forward only), as older runs did.
         with mock.patch.object(training, "_log_model", training._log_model if pickled else _log_exported_model):
-            result = fit_and_log(model, _split(build(fit_df), fit_df), _split(build(val_df), val_df),
-                                 _split(build(test_df), test_df), config, run_name=family,
+            result = fit_and_log(model, _split(build(fit_df), fit_df, chemicals), _split(build(val_df), val_df, chemicals),
+                                 _split(build(test_df), test_df, chemicals), config, run_name=family,
                                  preprocessors=preprocessors)
         run_id = result.run_id
 

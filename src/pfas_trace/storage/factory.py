@@ -13,6 +13,7 @@ PARQUET_FILES = {
     "pfas_facilities": DATA_DIR / "facilities.parquet",
     "pfas_substances": DATA_DIR / "substances.parquet",
     "pfas_predictions": DATA_DIR / "predictions.parquet",
+    "pfas_substance_predictions": DATA_DIR / "substance_predictions.parquet",
 }
 BIGQUERY_CACHE_DIR = DATA_DIR / "bigquery"
 

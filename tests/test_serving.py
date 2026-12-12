@@ -95,3 +95,24 @@ def test_champion_with_all_context_columns_rebuilds_its_training_inputs(family):
                                       on=["name", "date", "lat", "lon", "matrix"])
     out = champion.predict(test_rows, fake_tokens())
     np.testing.assert_allclose(out["prediction"], test_rows["y_pred"], atol=1e-4)
+
+
+@pytest.mark.parametrize("family", ["sklearn", "source_grid"])
+def test_per_chemical_champion_serves_its_logged_sum_label_and_chemicals(family):
+    name, run_id = train_champion(family, chemicals=True)
+    champion = Champion.load(name, "champion")
+    keys = ["name", "date", "lat", "lon", "matrix"]
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    frame = fake_features().merge(logged[[*keys, "y_pred", "p_present", "present"]], on=keys)
+
+    outputs = champion.outputs(frame, fake_tokens())
+    out = champion.predict(frame, fake_tokens(), outputs)
+    table = champion.chemical_predictions(outputs)
+
+    np.testing.assert_allclose(out["prediction"], frame["y_pred"], atol=1e-4)
+    np.testing.assert_allclose(out["p_present"], frame["p_present"], atol=1e-4)
+    assert (out["present"] == frame["present"]).all()
+    assert len(table) == 2 * len(frame)
+    assert table["substance"].tolist()[:2] == ["PFOA", "PFOS"] and table["row"].tolist()[:4] == [0, 0, 1, 1]
+    assert table[["p_detected", "p_analysed"]].stack().between(0, 1).all() and (table["value"] >= 0).all()

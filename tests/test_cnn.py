@@ -153,7 +153,8 @@ def test_simple_cnn_uses_the_context_columns_after_the_features():
 
 # --- per-chemical heads -----------------------------------------------------------------------------
 
-N_CHEMICALS = 4
+CHEMICALS = ("A", "B", "C", "D")
+N_CHEMICALS = len(CHEMICALS)
 
 
 def _chemical_target(batch: int) -> torch.Tensor:
@@ -165,9 +166,9 @@ def _chemical_target(batch: int) -> torch.Tensor:
 
 
 @pytest.mark.parametrize("make_model", [
-    lambda: OptimizedCNN(N_SOURCES, N_MATRICES, n_chemicals=N_CHEMICALS, nonzero_rate=[0.1, 0.2, 0.3, 0.4],
+    lambda: OptimizedCNN(N_SOURCES, N_MATRICES, chemicals=CHEMICALS, nonzero_rate=[0.1, 0.2, 0.3, 0.4],
                          nonzero_level=[1.0, 2.0, 3.0, 4.0], panel_rate=[0.9, 0.9, 0.5, 0.1], **SMALL),
-    lambda: Simple1DCNN(n_features=N_SOURCES * 4 + 1, conv_channels=(4,), kernel_size=3, n_chemicals=N_CHEMICALS,
+    lambda: Simple1DCNN(n_features=N_SOURCES * 4 + 1, conv_channels=(4,), kernel_size=3, chemicals=CHEMICALS,
                         nonzero_rate=[0.1, 0.2, 0.3, 0.4], nonzero_level=[1.0, 2.0, 3.0, 4.0],
                         panel_rate=[0.9, 0.9, 0.5, 0.1]),
 ])
@@ -194,7 +195,7 @@ def test_per_chemical_heads_predict_the_expected_panel_sum_and_train_on_analysed
 
 
 def test_per_chemical_level_loss_counts_only_detected_chemicals():
-    model = OptimizedCNN(N_SOURCES, N_MATRICES, n_chemicals=N_CHEMICALS, **SMALL)
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, chemicals=CHEMICALS, **SMALL)
     out = model.outputs(_inputs(8, 0))
     target = _chemical_target(8)
 
@@ -205,7 +206,7 @@ def test_per_chemical_level_loss_counts_only_detected_chemicals():
 
 
 def test_panel_term_learns_which_chemicals_a_known_panel_holds_and_skips_unknown_panels():
-    model = OptimizedCNN(N_SOURCES, N_MATRICES, n_chemicals=N_CHEMICALS, **SMALL)
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, chemicals=CHEMICALS, **SMALL)
     out = model.outputs(_inputs(8, 0))
     target = _chemical_target(8)
 

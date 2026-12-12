@@ -11,6 +11,10 @@ One call of `fit_and_log` is one MLflow run:
 - artifacts: epoch history and test predictions (for custom presentation graphs), diagnostic
   plots, preprocessing objects, the datasets and the PyTorch model with signature
 
+A per-chemical model (`Split.y_chemicals`) also logs the RMSE over each sample's own panel (`own_panel_rmse`), its
+green label (a `GreenDecision` fit on the validation outputs of the first stage, `decision/green.joblib`) with the
+label metrics of `chemicals.label_metrics`, and `evaluation/test_per_chemical.csv`.
+
 All metrics are on the `log1p(pfas_sum)` scale, like the baseline.
 """
 import copy
@@ -21,7 +25,7 @@ import subprocess
 import tempfile
 import time
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -39,8 +43,9 @@ from matplotlib.ticker import MaxNLocator
 from mlflow.models import infer_signature
 from sklearn.metrics import f1_score, mean_absolute_error, r2_score, roc_auc_score, root_mean_squared_error
 
+from pfas_trace.model.chemicals import GreenDecision, chemical_metrics, label_metrics, panel_sum
 from pfas_trace.model.cnn import RegressionCNN
-from pfas_trace.repository.features import TARGET_COLUMN
+from pfas_trace.repository.features import LOCATION_COLUMN, TARGET_COLUMN
 
 logger = logging.getLogger(__name__)
 
@@ -79,15 +84,23 @@ class TrainConfig:
 
 @dataclass
 class Split:
-    """Model-ready arrays of one split. `frame` holds the source rows for logging."""
+    """Model-ready arrays of one split. `frame` holds the source rows for logging; a per-chemical model also gets
+    the per-chemical targets of `chemicals.chemical_targets` (`y_chemicals`)."""
     X: np.ndarray
     y: np.ndarray
     matrix: np.ndarray
     frame: pd.DataFrame
     weight: np.ndarray | None = None
+    y_chemicals: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.y)
+
+    def targets(self) -> np.ndarray:
+        """The training target: log1p(pfas_sum), followed by the per-chemical targets if there are any."""
+        if self.y_chemicals is None:
+            return self.y
+        return np.column_stack([self.y, self.y_chemicals]).astype(np.float32)
 
 
 @dataclass
@@ -212,7 +225,50 @@ def _split_metrics(evaluation: _Evaluation, split: Split, prefix: str) -> dict[s
         })
     for row in per_matrix_metrics(split.y, prediction, split.matrix).itertuples():
         metrics[f"{prefix}rmse_{metric_key(row.matrix)}"] = row.rmse
+    if split.y_chemicals is not None and "p_chemical" in evaluation.outputs:
+        own = own_panel_sum(evaluation.outputs, split.y_chemicals)
+        known = ~np.isnan(own)
+        metrics[f"{prefix}own_panel_rmse"] = float(root_mean_squared_error(split.y[known], own[known]))
     return metrics
+
+
+def own_panel_sum(outputs: Mapping[str, np.ndarray], y_chemicals: np.ndarray) -> np.ndarray:
+    """The sum over each sample's own panel (the chemicals its lab analysed); NaN where the panel is unknown."""
+    analysed = ~np.isnan(y_chemicals)
+    own, _ = panel_sum(outputs["p_chemical"], outputs["level_chemical"], analysed)
+    return np.where(analysed.any(axis=1), own, np.nan)
+
+
+def fit_green_decision(outputs: Mapping[str, np.ndarray], val: Split, matrices: Sequence[str]) -> GreenDecision:
+    """The green label of a per-chemical model, fit on its outputs for the validation rows (folds by station)."""
+    return GreenDecision(matrices).fit(
+        outputs, val.matrix, val.frame["year"].to_numpy(dtype=float), val.y > 0, val.frame[LOCATION_COLUMN].to_numpy()
+    )
+
+
+def chemical_evaluation(
+    outputs: Mapping[str, np.ndarray], test: Split, decision: GreenDecision, chemicals: Sequence[str]
+) -> tuple[dict[str, float], pd.DataFrame, pd.DataFrame]:
+    """The test results of a per-chemical model beyond the served sum: the label metrics and `own_panel_rmse`, the
+    columns it adds to the test predictions (`y_pred_own`, `p_present`, `present`) and the per-chemical table."""
+    score = decision.score(outputs, test.matrix, test.frame["year"].to_numpy(dtype=float))
+    own = own_panel_sum(outputs, test.y_chemicals)
+    known = ~np.isnan(own)
+    metrics = {
+        **label_metrics(score, test.y > 0, decision.threshold, decision.both_80),
+        "own_panel_rmse": float(root_mean_squared_error(test.y[known], own[known])),
+    }
+    columns = pd.DataFrame({"y_pred_own": own, "p_present": score, "present": score >= decision.threshold})
+    return metrics, columns, chemical_metrics(outputs, test.y_chemicals, chemicals)
+
+
+def log_chemical_artifacts(decision: GreenDecision, table: pd.DataFrame) -> None:
+    """Log the green decision (`decision/green.joblib`, which `Champion` loads) and the per-chemical table."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "green.joblib"
+        joblib.dump(decision, path)
+        mlflow.log_artifact(str(path), artifact_path="decision")
+    mlflow.log_text(table.to_csv(index=False), "evaluation/test_per_chemical.csv")
 
 
 def _steps_per_epoch(n_rows: int, batch_size: int) -> int:
@@ -312,10 +368,10 @@ def fit_and_log(
     generator = torch.Generator().manual_seed(config.seed)
 
     X_fit = torch.from_numpy(fit.X).to(device)
-    y_fit = torch.from_numpy(fit.y).to(device)
+    y_fit = torch.from_numpy(fit.targets()).to(device)
     w_fit = torch.from_numpy(fit.weight).to(device) if fit.weight is not None else None
-    X_val, y_val = torch.from_numpy(val.X).to(device), torch.from_numpy(val.y).to(device)
-    X_test, y_test = torch.from_numpy(test.X).to(device), torch.from_numpy(test.y).to(device)
+    X_val, y_val = torch.from_numpy(val.X).to(device), torch.from_numpy(val.targets()).to(device)
+    X_test, y_test = torch.from_numpy(test.X).to(device), torch.from_numpy(test.targets()).to(device)
 
     steps_per_epoch = _steps_per_epoch(len(fit), config.batch_size)
     optimizer = _make_optimizer(model, config)
@@ -411,6 +467,12 @@ def fit_and_log(
             fit.y, _evaluate(model, X_fit, y_fit, config.eval_batch_size).outputs["prediction"]
         )["rmse"]
 
+        # The label learns from the validation outputs of this model, before a refit has seen the validation rows.
+        decision = None
+        if fit.y_chemicals is not None:
+            best_val = _evaluate(model, X_val, y_val, config.eval_batch_size)
+            decision = fit_green_decision(best_val.outputs, val, sorted(set(fit.matrix)))
+
         refit_metrics: dict[str, float] = {}
         if config.refit_on_val:
             model.load_state_dict(initial_state)
@@ -434,6 +496,12 @@ def fit_and_log(
         # Same keys as the baseline runs: rmse, mae, r2 (+ auc, f1, rmse_<matrix>) on the test split.
         test_metrics = {key: value for key, value in test_metrics.items() if key not in test_eval.terms}
         test_metrics = {(f"test_{k}" if k.startswith("rmse_") else k): v for k, v in test_metrics.items()}
+        chemical_columns = chemical_table = None
+        if decision is not None:
+            label, chemical_columns, chemical_table = chemical_evaluation(
+                test_eval.outputs, test, decision, getattr(model, "chemicals", ())
+            )
+            test_metrics.update(label)
         summary = {
             **test_metrics,
             "best_epoch": best_epoch,
@@ -452,6 +520,9 @@ def fit_and_log(
 
         history_df = pd.DataFrame(history)
         predictions = _predictions_frame(test, test_eval)
+        if decision is not None:
+            predictions = pd.concat([predictions, chemical_columns], axis=1)
+            log_chemical_artifacts(decision, chemical_table)
         matrix_table = per_matrix_metrics(test.y, test_eval.outputs["prediction"], test.matrix)
         _log_tables(history_df, predictions, matrix_table)
         _log_figures(history_df, predictions, matrix_table, run_name)

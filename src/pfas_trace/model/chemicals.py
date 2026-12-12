@@ -82,6 +82,30 @@ def pick_threshold(score: np.ndarray, detected: np.ndarray) -> tuple[float, bool
     return float(values[pick]), bool(both.any())
 
 
+def chemical_rates(y: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per chemical the training statistics the per-chemical heads start from: the detection rate where analysed,
+    the mean log1p value where detected (0 if never) and the share of the known panels that hold it."""
+    analysed = ~np.isnan(y)
+    detected = analysed & (np.nan_to_num(y) > 0)
+    nonzero_rate = detected.sum(axis=0) / np.maximum(analysed.sum(axis=0), 1)
+    nonzero_level = np.where(detected, y, 0.0).sum(axis=0) / np.maximum(detected.sum(axis=0), 1)
+    return nonzero_rate, nonzero_level, analysed[analysed.any(axis=1)].mean(axis=0)
+
+
+def label_metrics(score: np.ndarray, detected: np.ndarray, threshold: float, val_both_80: bool) -> dict[str, float]:
+    """Test metrics of a green label (green below `threshold`): both rates, `label_ok` (both reach `MIN_RATE`, the
+    champion condition), `val_label_ok` (they did on validation), the AUC of the score and the threshold."""
+    green_ok, pfas_ok = green_rates(score, detected, threshold)
+    return {
+        "green_ok": green_ok,
+        "pfas_ok": pfas_ok,
+        "label_ok": float(min(green_ok, pfas_ok) >= MIN_RATE),
+        "val_label_ok": float(val_both_80),
+        "green_auc": _auc(detected, score),
+        "green_threshold": float(threshold),
+    }
+
+
 def served_sum(outputs: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """(log1p sum, P(any detected)) over the expected panel: the value a model serves for a place."""
     return panel_sum(outputs["panel_chemical"] * outputs["p_chemical"], outputs["level_chemical"])

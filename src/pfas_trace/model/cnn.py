@@ -8,10 +8,10 @@ Every model implements the small interface the shared training loop in
   (the term that is optimised); the other entries are logged per epoch
 - `forward(x)` returns only the prediction, so MLflow's pyfunc flavour serves it as is
 
-A hurdle model with `n_chemicals` > 0 predicts each chemical: `p_chemical` (detected, if analysed), `level_chemical`
+A hurdle model with `chemicals` predicts each of them: `p_chemical` (detected, if analysed), `level_chemical`
 (log1p value, if detected) and `panel_chemical` (the chance that a lab analyses it at that place: the expected panel).
 Its prediction is the sum over the expected panel (`panel_sum` of panel_chemical * p_chemical), what a typical lab
-there would measure. It trains on targets of `1 + n_chemicals` columns: log1p(pfas_sum), then the log1p value of
+there would measure. It trains on targets of `1 + len(chemicals)` columns: log1p(pfas_sum), then the log1p value of
 each chemical, NaN where the sample's lab did not analyse it; a row without any chemical has an unknown panel.
 """
 from collections.abc import Sequence
@@ -73,19 +73,22 @@ class HurdleRegressor(RegressionCNN):
 
     level_loss_weight: float = 1.0
     prediction_loss_weight: float = 0.0
-    n_chemicals: int = 0  # a class default, so models pickled before it predict the sum
+    # Class defaults, so models pickled before them predict the sum.
+    chemicals: tuple[str, ...] = ()
+    n_chemicals: int = 0
 
     def _build_hurdle_heads(
         self,
         in_units: int,
         nonzero_rate: float | Sequence[float],
         nonzero_level: float | Sequence[float],
-        n_chemicals: int = 0,
+        chemicals: Sequence[str] = (),
         panel_rate: float | Sequence[float] = 0.5,
     ) -> None:
         """One pair of heads, or per chemical a pair plus the panel head; the rates and the level are scalars or one
         per chemical."""
-        self.n_chemicals = n_chemicals
+        self.chemicals = tuple(chemicals)
+        self.n_chemicals = n_chemicals = len(self.chemicals)
         width = max(n_chemicals, 1)
         self.nonzero_head = nn.Linear(in_units, width)
         self.level_head = nn.Linear(in_units, width)
@@ -194,7 +197,7 @@ class Simple1DCNN(HurdleRegressor):
     Input `x` has `n_features + n_context` columns: the conv stack sees the first `n_features`, the last
     `n_context` (standardised context columns) join the head after pooling.
 
-    With `n_chemicals` > 0 the head ends in the per-chemical heads of `HurdleRegressor`, started at `nonzero_rate`,
+    With `chemicals` the head ends in the per-chemical heads of `HurdleRegressor`, started at `nonzero_rate`,
     `nonzero_level` and `panel_rate` (one value per chemical). Otherwise it predicts the sum with MSE.
     """
 
@@ -205,7 +208,7 @@ class Simple1DCNN(HurdleRegressor):
         kernel_size: int = 5,
         dropout: float = 0.2,
         n_context: int = 0,
-        n_chemicals: int = 0,
+        chemicals: Sequence[str] = (),
         nonzero_rate: float | Sequence[float] = 0.28,
         nonzero_level: float | Sequence[float] = 2.9,
         panel_rate: float | Sequence[float] = 0.5,
@@ -233,8 +236,8 @@ class Simple1DCNN(HurdleRegressor):
         self.conv = nn.Sequential(*conv_layers)
         self.pool = nn.AdaptiveAvgPool1d(1)
         head: list[nn.Module] = [nn.Flatten(), nn.Linear(in_channels + n_context, 64), nn.ReLU(), nn.Dropout(dropout)]
-        if n_chemicals:
-            self._build_hurdle_heads(64, nonzero_rate, nonzero_level, n_chemicals, panel_rate)
+        if chemicals:
+            self._build_hurdle_heads(64, nonzero_rate, nonzero_level, chemicals, panel_rate)
         else:
             head.append(nn.Linear(64, 1))
         self.head = nn.Sequential(*head)
@@ -297,7 +300,7 @@ class OptimizedCNN(HurdleRegressor):
         nonzero_level: float | Sequence[float] = 2.9,
         level_loss_weight: float = 1.0,
         n_context: int = 0,
-        n_chemicals: int = 0,
+        chemicals: Sequence[str] = (),
         panel_rate: float | Sequence[float] = 0.5,
     ):
         super().__init__()
@@ -332,7 +335,7 @@ class OptimizedCNN(HurdleRegressor):
             ]
             in_units = units
         self.trunk = nn.Sequential(*trunk)
-        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, n_chemicals, panel_rate)
+        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, chemicals, panel_rate)
 
     def outputs(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         n_grid = self.n_sources * self.n_source_features

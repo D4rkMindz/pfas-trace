@@ -293,8 +293,8 @@ def test_transformer_eval_is_deterministic(make_model, make_inputs):
 
 
 @pytest.mark.parametrize(("make_model", "make_inputs"), [
-    pytest.param(lambda: _optimized_model(n_chemicals=3), lambda: _source_inputs(6), id="optimized_source"),
-    pytest.param(lambda: _facility_model(n_chemicals=3), lambda: _facility_inputs([4, 2, 0, 1, 3, 4]), id="facility"),
+    pytest.param(lambda: _optimized_model(chemicals=("A", "B", "C")), lambda: _source_inputs(6), id="optimized_source"),
+    pytest.param(lambda: _facility_model(chemicals=("A", "B", "C")), lambda: _facility_inputs([4, 2, 0, 1, 3, 4]), id="facility"),
 ])
 def test_transformer_with_per_chemical_heads_trains_on_the_analysed_chemicals(make_model, make_inputs):
     model = make_model().train()

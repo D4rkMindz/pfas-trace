@@ -1,4 +1,5 @@
 """Tests for the MLflow tags `fit_and_log` sets, on a sqlite tracking store in tmp_path."""
+import joblib
 import mlflow
 import numpy as np
 import pandas as pd
@@ -127,3 +128,32 @@ def test_min_epochs_delays_early_stopping(mlflow_experiment, min_epochs, expecte
     result = fit_and_log(model, _split(16, 0), _split(8, 1), _split(8, 2), config, run_name="min-epochs-test")
 
     assert result.metrics["epochs_trained"] == expected_epochs
+
+
+def _chemical_split(n: int, seed: int) -> Split:
+    """`_split` with three chemicals (the last one never analysed) and every tenth panel unknown."""
+    split = _split(n, seed)
+    values = np.column_stack([split.y, np.zeros(n), np.full(n, np.nan)]).astype(np.float32)
+    values[::10] = np.nan
+    split.y_chemicals = values
+    split.frame["year"] = 2020
+    return split
+
+
+def test_per_chemical_model_logs_its_label_own_panel_rmse_and_chemical_table(mlflow_experiment):
+    model = OptimizedCNN(N_SOURCES, N_MATRICES, encoder_channels=(4,), hidden_units=(8,), chemicals=("A", "B", "C"))
+    config = TrainConfig(max_epochs=2, patience=2, batch_size=32, eval_batch_size=64, refit_on_val=True)
+
+    result = fit_and_log(
+        model, _chemical_split(120, 0), _chemical_split(200, 1), _chemical_split(60, 2), config, run_name="chemicals",
+    )
+
+    assert {"own_panel_rmse", "green_ok", "pfas_ok", "label_ok", "val_label_ok", "green_auc"} <= set(result.metrics)
+    assert "val_own_panel_rmse" in result.history
+    assert {"y_pred_own", "p_present", "present"} <= set(result.predictions)
+    assert result.predictions["y_pred_own"].isna().sum() == 6  # the unknown panels
+    artifacts = mlflow.artifacts.download_artifacts(run_id=result.run_id)
+    table = pd.read_csv(f"{artifacts}/evaluation/test_per_chemical.csv")
+    assert table["chemical"].tolist() == ["A", "B", "C"]
+    decision = joblib.load(f"{artifacts}/decision/green.joblib")
+    assert decision.matrices == ["Groundwater", "Surface water"]

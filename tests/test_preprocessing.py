@@ -104,6 +104,14 @@ def test_make_context_preprocessor_encodes_all_context_columns():
     assert unseen[:, 4:].tolist() == [[0, 1]] * 4
 
 
+def test_make_context_preprocessor_one_hot_encodes_the_matrix_after_the_year():
+    frame = pd.DataFrame({"year": [2020, 2022, 2021], "matrix": ["Groundwater", "Surface water", "Groundwater"]})
+    preprocessor = make_context_preprocessor(["year", "matrix"], min_frequency=1).fit(frame)
+
+    assert list(preprocessor.get_feature_names_out()) == ["year", "matrix_Groundwater", "matrix_Surface water"]
+    assert preprocessor.transform(frame.assign(matrix="Soil"))[:, 1:].tolist() == [[0, 0]] * 3
+
+
 # --- token constants --------------------------------------------------------------------------------
 
 def test_token_constants():

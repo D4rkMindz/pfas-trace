@@ -131,9 +131,10 @@ def make_context_preprocessor(columns: Sequence[str] = ("year",), min_frequency:
     """Preprocessing of the context columns among `columns`, fitted on a slice of the raw table.
 
     `year` and `month` are standardised. `n_substances` (NA where the lab count is unreliable) becomes the median
-    plus a missing flag, then standardised. `dataset_name` is one-hot encoded; programmes with fewer than
-    `min_frequency` training rows, and unseen ones, share one column. `year`, when given, is always the first
-    output column (`OptimizedSourceTransformer` encodes it piecewise).
+    plus a missing flag, then standardised. `dataset_name` and `matrix` (for a model without a matrix input of its
+    own, `Simple1DCNN`) are one-hot encoded; categories with fewer than `min_frequency` training rows, and unseen
+    ones, share one column. `year`, when given, is always the first output column (`OptimizedSourceTransformer`
+    encodes it piecewise).
     """
     numeric = FunctionTransformer(to_float64, feature_names_out="one-to-one")
     steps = {
@@ -142,6 +143,7 @@ def make_context_preprocessor(columns: Sequence[str] = ("year",), min_frequency:
         "n_substances": [numeric, SimpleImputer(strategy="median", add_indicator=True), StandardScaler()],
         "dataset_name": [OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=min_frequency,
                                        sparse_output=False)],
+        "matrix": [OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=min_frequency, sparse_output=False)],
     }
     parts = [(name, make_pipeline(*steps[name]), [name]) for name in steps if name in columns]
     return ColumnTransformer(parts, verbose_feature_names_out=False)

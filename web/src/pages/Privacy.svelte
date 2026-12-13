@@ -2,6 +2,7 @@
   import { LEGAL } from '../lib/legal';
   import { t } from '../lib/i18n.svelte';
   import { reset } from '../lib/consent.svelte';
+  import Linked from '../ui/Linked.svelte';
 </script>
 
 <h1>{t('privacy.h1')}</h1>
@@ -15,7 +16,7 @@
 
 {#if import.meta.env.VITE_GA_ID}
   <h2>{t('privacy.ga.h')}</h2>
-  <p>{t('privacy.ga.p')} <button type="button" onclick={reset}>{t('privacy.ga.reset')}</button></p>
+  <p><Linked text={t('privacy.ga.p')} /> <button type="button" onclick={reset}>{t('privacy.ga.reset')}</button></p>
 {/if}
 
 <h2>{t('privacy.not.h')}</h2>
@@ -28,4 +29,4 @@
 <p>{t('privacy.nodata')}</p>
 
 <h2>{t('privacy.rights.h')}</h2>
-<p>{t('privacy.rights.p')}</p>
+<p><Linked text={t('privacy.rights.p')} /></p>

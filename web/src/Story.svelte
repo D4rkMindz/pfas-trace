@@ -49,6 +49,7 @@
   const hasFigure = (id: string, s: Story) => id !== 'c9' && id !== 'labs' && (id !== 'c7' || s.hotspot !== null);
   // viewBox sizes from src/pfas_trace/api/figures.py; the wide ones sit under their text.
   const SIZE: Record<string, [number, number]> = { c3: [1200, 434], c5: [896, 450], c6: [820, 380] };
+  import Linked from './ui/Linked.svelte';
 </script>
 
 {#snippet parts(ps: Part[])}{#each ps as x, i (i)}{#if typeof x === 'string'}{x}{:else}<Live value={x.live} />{/if}{/each}{/snippet}
@@ -88,7 +89,7 @@
         {/if}
       </section>
     {/each}
-    <footer>{t('story.footer')}</footer>
+    <footer><Linked text={t('story.footer')} /></footer>
     <SiteFooter />
   {:else if failed}
     <p role="alert">{t('story.failed')}<a href="/map">{t('story.openMap')}</a>.</p>
@@ -120,7 +121,6 @@
   img { display: block; inline-size: 100%; block-size: auto; max-block-size: 80svh; object-fit: contain; background: #fff; border-radius: var(--radius); }
   .cta { display: inline-flex; align-items: center; min-block-size: 3rem; margin-block-start: var(--s-3); padding: 0 var(--s-5); background: var(--slate); color: var(--on-slate); font: 600 var(--t-lg)/1 var(--font-caption); text-decoration: none; border-radius: var(--radius); box-shadow: var(--shadow-pop); transition: background var(--dur) var(--ease-out); }
   .cta:hover { background: var(--slate-2); }
-  a { color: var(--slate); text-underline-offset: 0.2em; }
   .skip { position: absolute; top: var(--s-4); left: var(--s-4); padding: var(--s-2) var(--s-3); background: var(--slate); color: var(--on-slate); font-size: var(--t-sm); border-radius: var(--radius); }
   .skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; padding: 0; }
   article > :global(.links) { margin-block-start: var(--s-4); }

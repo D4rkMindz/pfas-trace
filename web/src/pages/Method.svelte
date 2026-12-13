@@ -16,6 +16,7 @@
   });
   const percent = (v: number) => pct(v, i18n.lang);
   const fx = (v: number) => `${(i18n.lang === 'de' ? v.toFixed(1).replace('.', ',') : v.toFixed(1))}×`;
+  import Linked from '../ui/Linked.svelte';
 </script>
 
 <h1>{t('method.h1')}</h1>
@@ -68,5 +69,5 @@
 <ul>
   <li><a href={LEGAL.repo}>{t('method.repro.code')}</a>{t('method.repro.codeAfter')}</li>
   <li><a href={LEGAL.mlflow}>{t('method.repro.mlflow')}</a>{t('method.repro.mlflowAfter')}</li>
-  <li>{t('method.repro.data')}</li>
+  <li><Linked text={t('method.repro.data')} /></li>
 </ul>

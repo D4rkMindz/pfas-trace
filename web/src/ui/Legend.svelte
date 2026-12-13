@@ -9,6 +9,7 @@
   const ranges: Record<Level, string> = $derived({ 1: t('legend.notMeasurable'), 2: `< ${a}`, 3: t('legend.range', { a, b }), 4: `> ${b}` });
   const levels: Level[] = [1, 2, 3, 4];
   const classes = [0, 1, 2] as const;
+  import Linked from './Linked.svelte';
 </script>
 
 <aside class="legend" aria-label={t('legend.label')}>
@@ -34,7 +35,7 @@
     <button type="button" aria-expanded={open} aria-controls="legend-note" aria-label={t('legend.about')} onclick={() => (open = !open)}>i</button>
   </div>
   {#if open}
-    <p id="legend-note" class="note">{t('legend.note')}</p>
+    <p id="legend-note" class="note"><Linked text={t('legend.note')} /></p>
   {/if}
 </aside>
 

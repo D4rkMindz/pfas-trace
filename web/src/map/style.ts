@@ -29,7 +29,7 @@ export function buildStyle(): StyleSpecification {
     version: 8,
     glyphs: '/glyphs/{fontstack}/{range}.pbf',
     sprite: new URL('/sprites/light', location.href).href, // MapLibre rejects relative sprite URLs
-    sources: { protomaps: { type: 'vector', url: 'pmtiles:///tiles/france.pmtiles', attribution: '© OpenStreetMap, Protomaps' } },
+    sources: { protomaps: { type: 'vector', url: 'pmtiles:///tiles/france.pmtiles', attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>, <a href="https://protomaps.com">Protomaps</a>' } },
     layers: base as StyleSpecification['layers'],
   };
 }

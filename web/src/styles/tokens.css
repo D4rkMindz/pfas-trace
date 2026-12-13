@@ -41,6 +41,10 @@
 html { background: var(--sea); color: var(--ink); font: 400 var(--t-md)/1.45 var(--font-ui); -webkit-font-smoothing: antialiased; text-size-adjust: 100%; }
 ::selection { background: var(--slate); color: var(--on-slate); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Text links, one style site-wide: a thin blue underline under slate text, solid and thicker on hover. Links styled as
+   buttons (.cta, .back, .skip) set their own decoration. */
+a { color: var(--slate); font-weight: 500; text-decoration: underline 1.5px color-mix(in oklch, var(--focus) 55%, transparent); text-underline-offset: 0.2em; transition: text-decoration-color var(--dur), text-decoration-thickness var(--dur); }
+a:hover { text-decoration-color: var(--focus); text-decoration-thickness: 2px; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
 * { scrollbar-color: var(--slate-2) transparent; scrollbar-width: thin; }
 button { font: inherit; color: inherit; }

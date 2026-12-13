@@ -72,7 +72,7 @@
   .att li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .att i { display: block; block-size: 0.5rem; background: var(--slate); }
   .att .num { text-align: right; }
-  .report { display: inline-block; margin-top: var(--s-3); font-size: var(--t-sm); color: var(--ink); }
+  .report { display: inline-block; margin-top: var(--s-3); font-size: var(--t-sm); }
   .x { position: absolute; top: var(--s-2); right: var(--s-2); padding: var(--s-1) var(--s-2); min-block-size: 1.75rem; background: transparent; border: 1px solid var(--ink-dim); border-radius: var(--radius); cursor: pointer; font-size: var(--t-xs); }
   .x:hover { background: var(--sea); }
   .retry { padding: var(--s-2) var(--s-4); background: var(--slate); color: var(--on-slate); border: 0; border-radius: var(--radius); cursor: pointer; }

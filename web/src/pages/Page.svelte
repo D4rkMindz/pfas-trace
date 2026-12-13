@@ -25,8 +25,6 @@
   main :global(.lede) { font-size: var(--t-lg); line-height: 1.35; color: var(--ink-dim); }
   main :global(table) { border-collapse: collapse; margin-block: var(--s-3); }
   main :global(th), main :global(td) { text-align: start; padding: var(--s-1) var(--s-4) var(--s-1) 0; border-bottom: 1px solid var(--sea); }
-  a { color: var(--slate); text-underline-offset: 0.2em; }
-  a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .skip { position: absolute; top: var(--s-4); left: var(--s-4); padding: var(--s-2) var(--s-3); background: var(--slate); color: var(--on-slate); font-size: var(--t-sm); border-radius: var(--radius); }
   .skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; padding: 0; }
   footer { margin-block-start: var(--s-6); padding-block-start: var(--s-5); border-top: 1px solid var(--sea); }

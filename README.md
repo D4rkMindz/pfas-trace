@@ -25,10 +25,15 @@ map in the [PFAS Data Hub](https://pdh.cnrs.fr/) (PDH) project. The creation of 
 
 This data source can be retrieved and used for scientific purposes.
 
+The [datasheet](docs/datasheet.md) documents the dataset.
+The [AI canvas](docs/ai-canvas.md) documents the project plan.
+
 # Setup
 
 First, copy ``/.env.template`` to ``/.env``
 Then adjust the values in it according to the documentation inside
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) (`uv sync`). The pip alternative is `pip install -r requirements.txt`.
 
 # Infrastructure
 The infrastructure is managed using docker compose. Spin it up for the first time using [make](https://www.gnu.org/software/make/):
@@ -169,6 +174,36 @@ and the model. A per-chemical model adds its green decision (`decision/green.job
 (`evaluation/test_per_chemical.csv`) and the metrics `own_panel_rmse`, `green_ok`, `pfas_ok` and `label_ok`. The
 device is picked automatically (CUDA, Apple MPS, CPU).
 
+### Results (benchmark v6)
+
+Test set: the 20% of the stations no model saw in training. Errors are on the `log1p(pfas_sum)` scale; "green"
+and "PFAS" are the share of test samples without and with detected PFAS that the green label gets right.
+
+| Model | RMSE (served sum) | RMSE (own panel) | MAE | R² | Green | PFAS | 80/80 |
+|---|---|---|---|---|---|---|---|
+| `dummy-per-chemical` | 1.941 | 1.591 | 1.726 | −0.195 | 66.8% | 81.0% | no |
+| `hist-gradient-boosting+matrix+year` (reference, sum directly) | 1.374 | – | 0.849 | 0.401 | 75.5% | 84.4% | no |
+| **`hist-gradient-boosting-per-chemical`** (champion) | **1.460** | **1.252** | **0.925** | **0.324** | **81.0%** | **81.1%** | **yes** |
+| `simple-cnn-per-chemical` | 1.542 | 1.304 | 0.942 | 0.246 | 75.8% | 80.7% | no |
+| `optimized-cnn-per-chemical` | 1.532 | 1.282 | 0.986 | 0.256 | 77.3% | 80.5% | no |
+| `source-transformer-per-chemical` | 1.524 | 1.287 | 0.986 | 0.263 | 77.6% | 77.1% | no |
+| `facility-transformer-per-chemical` | 1.561 | 1.309 | 1.006 | 0.228 | 74.8% | 79.0% | no |
+| `optimized-source-transformer-per-chemical` | 1.449 | 1.140 | 0.842 | 0.334 | 77.6% | 80.9% | no |
+
+Only the per-chemical boosting model labels both groups right at least 80% of the time, on validation and on
+test, so the benchmark made it the champion (`pfas-trace` version 4). The optimized source transformer has the
+lower error but misses the green rate. The reference predicts the sum directly and is never a candidate. All runs
+are on the MLflow experiment `pfas-trace` (public at [mlflow.darker.dev](https://mlflow.darker.dev)).
+
+![Benchmark v6: test metrics per model](docs/results/benchmark-v6-metrics.png)
+
+### Human in the loop
+
+The site informs; it decides nothing about people. Measured values come first: the map colours places by their
+lab measurement unless the visitor switches to predictions. The inspector shows the lab samples next to the
+prediction, and every what-if prediction shows its 80% interval, the model version and a link that opens a
+prefilled GitHub issue to report it as wrong; reports land in the issue tracker for review. The method page of the site (`/method`) explains the validation, the limits and the EU AI Act risk class.
+
 ### Running on the JupyterHub (note.darker.dev)
 
 The notebooks run unchanged on the JupyterHub; all configuration comes from environment variables, so no secret
@@ -233,7 +268,7 @@ The API answers `/api/health` with `starting` while it builds its snapshot (a fe
 
 `make predict` and `make api` use the MLflow model `pfas-trace` with alias `champion`. To promote another run, use
 `make champion RUN=<run_id>`. It runs `pfas-trace serving-check` first and registers and aliases the run only if
-the check passes. Version 1 is the `optimized-cnn` run `6bf85c9e1460444ca4ede7f6e53c8a15`.
+the check passes. Version 4, the current champion, is the `hist-gradient-boosting-per-chemical` run `edc966f6e2804475a9db74223f0ff884`.
 
 A per-chemical champion also writes its green label (`p_present`, `present`) into `pfas_predictions`, and one row
 per place and chemical (`p_detected`, `p_analysed`, `value`) into `pfas_substance_predictions`. A champion of the

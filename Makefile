@@ -134,3 +134,12 @@ ui-check:
 	pnpm -C web build
 	pnpm -C web size
 	pnpm -C web exec playwright test
+
+# Every graphic of the final presentation into docs/presentation/figures: the plots (read from MLflow, nothing is
+# logged or rerun) and the draw.io diagrams of docs/presentation as PNG.
+DRAWIO ?= /Applications/draw.io.app/Contents/MacOS/draw.io
+.phony: presentation
+presentation:
+	@[ -x "$(DRAWIO)" ] || { echo "draw.io missing: brew install --cask drawio, or set DRAWIO=<path to the draw.io binary>"; exit 1; }
+	uv run --env-file .env python docs/presentation/figures.py --features data/features.parquet
+	for f in docs/presentation/*.drawio; do "$(DRAWIO)" --export --format png --scale 2 --border 20 --output "docs/presentation/figures/$$(basename "$$f" .drawio).png" "$$f"; done

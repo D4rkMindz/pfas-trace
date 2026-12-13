@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   let { first, last, from = $bindable(first), to = $bindable(last) }: { first: number; last: number; from?: number; to?: number } = $props();
   const years = $derived(Array.from({ length: last - first + 1 }, (_, i) => first + i));
   const pct = (y: number) => ((y - first) / Math.max(last - first, 1)) * 100;
@@ -6,16 +7,16 @@
   const setTo = (e: Event) => (to = Math.max(+(e.target as HTMLInputElement).value, from));
 </script>
 
-<div class="ruler" role="group" aria-label="Sampling years">
+<div class="ruler" role="group" aria-label={t('years.group')}>
   <div class="track">
     <div class="sel" style="left:{pct(from)}%; right:{100 - pct(to)}%"></div>
     {#each years as y (y)}
       <span class="tick" class:in={y >= from && y <= to} class:lab={(y - first) % 2 === 0 || y === last} style="left:{pct(y)}%"><i></i><em class="num">{y}</em></span>
     {/each}
-    <input type="range" min={first} max={last} step="1" value={from} oninput={setFrom} aria-label="From year" />
-    <input type="range" min={first} max={last} step="1" value={to} oninput={setTo} aria-label="To year" />
+    <input type="range" min={first} max={last} step="1" value={from} oninput={setFrom} aria-label={t('years.from')} />
+    <input type="range" min={first} max={last} step="1" value={to} oninput={setTo} aria-label={t('years.to')} />
   </div>
-  <output class="num" aria-live="polite">{from === to ? from : `${from} to ${to}`}</output>
+  <output class="num" aria-live="polite">{from === to ? from : t('years.range', { from, to })}</output>
 </div>
 
 <style>

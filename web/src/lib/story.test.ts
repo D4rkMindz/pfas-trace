@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHAPTERS_DE } from './story.de';
 import { CHAPTERS, plain, renderParts, renderText, type Story } from './story';
 
 const band = (n: number, d: number) => ({ samples: n, detection_share: d, median: 1.5 });
@@ -50,5 +51,28 @@ describe('story chapters', () => {
   });
   it('uses the server last full year', () => {
     expect(renderText(CHAPTERS[5]!, fixture)).toContain('33% in 2025');
+  });
+});
+
+describe('german chapters', () => {
+  it('has the ids of the English set', () => expect(CHAPTERS_DE.map((c) => c.id)).toEqual(CHAPTERS.map((c) => c.id)));
+  for (const near of [true, false]) for (const rising of [true, false]) {
+    it(`renders every template without PLACEHOLDER (near=${near}, rising=${rising})`, () => {
+      const s: Story = { ...fixture, guards: { near_higher: near, detection_rising: rising } };
+      for (const c of CHAPTERS_DE) {
+        const f = c.figure?.(s);
+        for (const x of [renderText(c, s), c.alt(s), f ? f.fmt(f.value) + plain(f.caption) : '']) expect(x, c.id).not.toMatch(/PLACEHOLDER|—|undefined|NaN|ß/);
+        expect(renderText(c, s).length).toBeGreaterThan(10);
+      }
+    });
+  }
+  it('uses German number format and keeps the live marks', () => {
+    const c8 = CHAPTERS_DE.find((c) => c.id === 'c8')!;
+    expect(renderText(c8, fixture)).toContain('Faktor 2,5');
+    expect(renderParts(c8, fixture)).toContainEqual({ live: '82\u202f%' });
+  });
+  it('falls back to PLACEHOLDER for missing values', () => {
+    const old = { ...fixture, protocol: null, model: { ...fixture.model, chemicals: null, green_ok: null, pfas_ok: null } };
+    expect(renderText(CHAPTERS_DE.find((c) => c.id === 'c8')!, old)).toContain('der PLACEHOLDER Chemikalien');
   });
 });

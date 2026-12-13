@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Meta } from '../lib/api';
+  import { named, t, type Key } from '../lib/i18n.svelte';
   import { DIVERGE, SPLITS } from '../map/layers';
   import type { Commune } from '../lib/search';
   import Search from './Search.svelte';
+  import SiteFooter from './SiteFooter.svelte';
 
   type Mode = 'measured' | 'predicted' | 'error' | 'split';
   let { matrices, codes = $bindable(), mode = $bindable(), facilities = $bindable(), dev = false, splits = $bindable(), splitCounts = [0, 0, 0], onfly }: {
@@ -18,40 +20,40 @@
     const same = codes.filter((c) => groupOf(c) === groupOf(code));
     codes = same.includes(code) ? (same.length > 1 ? same.filter((c) => c !== code) : same) : [...same, code];
   }
-  const classes = ['Producers', 'Known users', 'Likely users'];
-  const modes = $derived<[Mode, string][]>([['measured', 'Measured'], ['predicted', 'Predicted'], ['error', 'Model error'], ...(dev ? [['split', 'Split'] as [Mode, string]] : [])]);
+  const classes = [0, 1, 2] as const;
+  const modes = $derived<Mode[]>(['measured', 'predicted', 'error', ...(dev ? ['split' as const] : [])]);
   let open = $state(false);
   let opener: HTMLButtonElement | undefined = $state();
   const rgb = (c: readonly number[]) => `rgb(${c.join(',')})`;
 </script>
 
-<button type="button" class="open" bind:this={opener} aria-expanded={open} aria-controls="controls-sheet" onclick={() => (open = !open)}>Controls</button>
+<button type="button" class="open" bind:this={opener} aria-expanded={open} aria-controls="controls-sheet" onclick={() => (open = !open)}>{t('controls.open')}</button>
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && open) { open = false; opener?.focus(); } }} />
-<section id="controls-sheet" class="controls" class:shut={!open} aria-label="Map controls">
+<section id="controls-sheet" class="controls" class:shut={!open} aria-label={t('controls.label')}>
   <Search onpick={onfly} />
   {#each groups as { g, items } (g)}
     <fieldset>
-      <legend>{g === 'water' ? 'Water, ng/l' : 'Soil, sediment and fish, ng/kg'}</legend>
+      <legend>{g === 'water' ? t('controls.water') : t('controls.solid')}</legend>
       {#each items as m (m.code)}
-        <label class="chip"><input type="checkbox" checked={codes.includes(m.code)} onchange={() => toggle(m.code)} /><span>{m.name}</span></label>
+        <label class="chip"><input type="checkbox" checked={codes.includes(m.code)} onchange={() => toggle(m.code)} /><span>{named(m.name)}</span></label>
       {/each}
     </fieldset>
   {/each}
   <fieldset>
-    <legend>Facilities</legend>
-    {#each classes as c, i (c)}
-      <label class="chip"><input type="checkbox" checked={facilities[i]} onchange={() => (facilities = facilities.map((v, j) => (j === i ? !v : v)) as [boolean, boolean, boolean])} /><span>{c}</span></label>
+    <legend>{t('controls.facilities')}</legend>
+    {#each classes as i (i)}
+      <label class="chip"><input type="checkbox" checked={facilities[i]} onchange={() => (facilities = facilities.map((v, j) => (j === i ? !v : v)) as [boolean, boolean, boolean])} /><span>{t(`class.${i}` as Key)}</span></label>
     {/each}
   </fieldset>
   <fieldset>
-    <legend>Colour</legend>
-    {#each modes as [v, t] (v)}
-      <label class="chip"><input type="radio" name="mode" value={v} checked={mode === v} onchange={() => (mode = v)} /><span>{t}</span></label>
+    <legend>{t('controls.colour')}</legend>
+    {#each modes as v (v)}
+      <label class="chip"><input type="radio" name="mode" value={v} checked={mode === v} onchange={() => (mode = v)} /><span>{t(`mode.${v}` as Key)}</span></label>
     {/each}
     {#if mode === 'error'}
       <div class="div" style="--neg:{rgb(DIVERGE.neg)};--mid:{rgb(DIVERGE.mid)};--pos:{rgb(DIVERGE.pos)}">
         <i aria-hidden="true"></i>
-        <span>Measured below prediction</span><span>Measured above prediction</span>
+        <span>{t('controls.below')}</span><span>{t('controls.above')}</span>
       </div>
     {:else if mode === 'split' && splits}
       <div class="splits">
@@ -61,6 +63,7 @@
       </div>
     {/if}
   </fieldset>
+  <SiteFooter compact />
 </section>
 
 <style>

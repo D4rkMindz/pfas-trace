@@ -1,4 +1,4 @@
-import { concentration, count, percent } from './format';
+import { concentration as conc, count, percent as pct } from './format';
 import type { Level } from './levels';
 
 /** Mirrors §8.3 of the design doc. JSON keys are snake_case, shares are 0..1 fractions. */
@@ -37,21 +37,23 @@ export interface Chapter {
   alt: (s: Story) => string;
 }
 
-const yearShare = (s: Story, y: number) => s.years.find((r) => r.year === y)?.detection_share ?? 0;
-const peak = (s: Story) => s.years.reduce((a, b) => (b.samples > a.samples ? b : a), s.years[0] ?? { year: s.places.first_year, samples: 0, detection_share: 0 });
-const matrixShare = (s: Story, key: string) => {
+const concentration = (v: number, unit: 'ng/l' | 'ng/kg') => conc(v, unit, 'en');
+const percent = (share: number) => pct(share, 'en');
+export const yearShare = (s: Story, y: number) => s.years.find((r) => r.year === y)?.detection_share ?? 0;
+export const peak = (s: Story) => s.years.reduce((a, b) => (b.samples > a.samples ? b : a), s.years[0] ?? { year: s.places.first_year, samples: 0, detection_share: 0 });
+export const matrixShare = (s: Story, key: string) => {
   const total = s.matrices.reduce((n, m) => n + m.samples, 0);
   return total ? s.matrices.filter((m) => m.key === key).reduce((n, m) => n + m.samples, 0) / total : 0;
 };
 const factor = (f: number) => f.toFixed(1).replace(/\.0$/, '');
 // A missing value (an older table or champion) shows as PLACEHOLDER, so the chapter still reads.
-const live = <T,>(fmt: (x: T) => string) => (x: T | null | undefined): LiveValue => ({ live: x == null ? 'PLACEHOLDER' : fmt(x) });
+export const live = <T,>(fmt: (x: T) => string) => (x: T | null | undefined): LiveValue => ({ live: x == null ? 'PLACEHOLDER' : fmt(x) });
 const n = live(count), pc = live(percent), yr = live((y: number) => String(y)), str = live((x: string) => x), fx = live(factor);
 /** Template tag: interpolated live values stay marked, nested parts are spliced in, the rest is text. */
-const t = (strings: TemplateStringsArray, ...values: (Part | Part[])[]): Part[] =>
+export const t = (strings: TemplateStringsArray, ...values: (Part | Part[])[]): Part[] =>
   strings.flatMap((x, i) => [x, ...(i < values.length ? [values[i]!].flat() : [])]).filter((x) => x !== '');
 export const plain = (parts: Part[]): string => parts.map((x) => (typeof x === 'string' ? x : x.live)).join('');
-const totalFacilities = (s: Story) => s.sources.classes.producers + s.sources.classes.users + s.sources.classes.presumptive;
+export const totalFacilities = (s: Story) => s.sources.classes.producers + s.sources.classes.users + s.sources.classes.presumptive;
 
 export const CHAPTERS: Chapter[] = [
   {
@@ -68,7 +70,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'c3', title: 'Water types',
-    text: (s) => t`Most samples come from rivers and lakes (${pc(matrixShare(s, 'surface'))}) and from groundwater (${pc(matrixShare(s, 'ground'))}). Drinking water accounts for ${pc(matrixShare(s, 'drinking'))}. Soil, sediment and fish are measured in ng/kg, so they get a scale of their own.`,
+    text: (s) => t`Most samples come from rivers and lakes (${pc(matrixShare(s, 'surface'))}) and from groundwater (${pc(matrixShare(s, 'ground'))}). Drinking water makes up ${pc(matrixShare(s, 'drinking'))}. Soil, sediment and fish are measured in ng/kg, so they get a scale of their own.`,
     figure: (s) => ({ value: matrixShare(s, 'surface'), fmt: percent, caption: t`surface water` }),
     alt: (s) => `Three small maps: surface water, groundwater and drinking water, each in 10 km cells by level. Shares of all samples: ${percent(matrixShare(s, 'surface'))}, ${percent(matrixShare(s, 'ground'))} and ${percent(matrixShare(s, 'drinking'))}.`,
   },
@@ -92,7 +94,7 @@ export const CHAPTERS: Chapter[] = [
       const f = s.places.first_year, lf = s.places.last_full_year, p = peak(s);
       const head = t`Labs took ${n(s.years.find((r) => r.year === f)?.samples ?? 0)} samples in ${yr(f)} and ${n(p.samples)} in ${yr(p.year)}.`;
       return rising
-        ? t`${head} More testing finds more PFAS, so watch the share: ${pc(yearShare(s, f))} detected in ${yr(f)}, ${pc(yearShare(s, lf))} in ${yr(lf)}.`
+        ? t`${head} More testing finds more PFAS, so compare the shares: ${pc(yearShare(s, f))} detected in ${yr(f)}, ${pc(yearShare(s, lf))} in ${yr(lf)}.`
         : percent(yearShare(s, f)) === percent(yearShare(s, lf))
           ? t`${head} The share of detections stayed at ${pc(yearShare(s, lf))} from ${yr(f)} to ${yr(lf)}.`
           : t`${head} The share of detections went from ${pc(yearShare(s, f))} in ${yr(f)} to ${pc(yearShare(s, lf))} in ${yr(lf)}.`;
@@ -110,7 +112,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'labs', title: 'Not every lab looks for the same chemicals',
-    text: (s) => t`PFAS is a family of chemicals, not one. The samples come from ${n(s.protocol?.programmes)} monitoring programmes, and each lab picks its own list. For the ${pc(s.protocol?.known_share)} of samples whose list is known, labs analysed between ${n(s.protocol?.substances_min)} and ${n(s.protocol?.substances_max)} chemicals, ${n(s.protocol?.substances_median)} in the median sample. A lab that looks for more chemicals can find more, so the same water can give different sums. The programme, the list and even the month of sampling change what a lab reports. They describe the lab, not the place, and a point on the map has none of them. So the model never takes them as inputs: it only learns from the lists which chemicals a lab at a place would look for.`,
+    text: (s) => t`PFAS is a family of chemicals, not one. The samples come from ${n(s.protocol?.programmes)} monitoring programmes, and each lab picks its own list. For the ${pc(s.protocol?.known_share)} of samples whose list is known, labs analysed between ${n(s.protocol?.substances_min)} and ${n(s.protocol?.substances_max)} chemicals, ${n(s.protocol?.substances_median)} in the median sample. A lab that looks for more chemicals can find more, so the same water can give different sums. The programme, the list and even the month of sampling change what a lab reports. They describe the lab, not the place, and a point on the map has none of them, so the model never takes them as inputs. From the lists it learns only which chemicals a lab at a place would look for.`,
     figure: (s) => ({ value: s.protocol?.substances_max ?? 0, fmt: count, caption: t`chemicals on the longest list` }),
     alt: () => 'No figure.',
   },
@@ -123,7 +125,7 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'c9', title: 'Your turn',
     text: () => { const x = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'tap' : 'click'; return t`Open the map and ${x} anywhere in France to see the nearest PFAS sources and what the model expects there, or ${x} a dot to see what labs measured.`; },
-    alt: () => 'The map opens with filters, a place inspector and a drop point for the model.',
+    alt: () => 'The map opens with filters, place details and a point you can drop to ask the model.',
   },
 ];
 

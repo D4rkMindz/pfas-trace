@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { searchCommunes, type Commune } from '../lib/search';
 
   let { onpick }: { onpick: (c: Commune) => void } = $props();
@@ -24,11 +25,11 @@
 </script>
 
 <div class="search">
-  <label for="commune">Find a commune</label>
+  <label for="commune">{t('search.label')}</label>
   <input id="commune" type="search" role="combobox" autocomplete="off" aria-expanded={open && hits.length > 0} aria-controls="commune-list" aria-activedescendant={open && hits[at] ? `c-${at}` : undefined}
     bind:value={q} onfocus={load} oninput={() => { open = true; at = 0; }} onkeydown={key} onblur={() => (open = false)} placeholder="Saint-Étienne" />
-  {#if failed}<p class="msg">The commune list did not load. Focus the field to retry.</p>{/if}
-  {#if open && q && !failed && list.length > 0 && hits.length === 0}<p class="msg">No commune starts with "{q}".</p>{/if}
+  {#if failed}<p class="msg">{t('search.failed')}</p>{/if}
+  {#if open && q && !failed && list.length > 0 && hits.length === 0}<p class="msg">{t('search.none', { q })}</p>{/if}
   {#if open && hits.length > 0}
     <ul id="commune-list" role="listbox">
       {#each hits as c, i (c[0] + c[3])}

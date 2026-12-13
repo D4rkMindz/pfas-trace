@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { MapboxOverlay } from '@deck.gl/mapbox';
   import * as maplibregl from 'maplibre-gl';
   import 'maplibre-gl/dist/maplibre-gl.css';
@@ -34,7 +35,7 @@
   $effect(() => { overlay?.setProps({ layers: layers as never }); });
 </script>
 
-<div bind:this={el} class="map" role="application" aria-label="Map of PFAS measurements in France"></div>
+<div bind:this={el} class="map" role="application" aria-label={t('map.aria')}></div>
 
 <style>
   .map { position: fixed; inset: 0; background: var(--sea); }

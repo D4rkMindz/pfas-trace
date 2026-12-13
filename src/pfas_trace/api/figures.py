@@ -27,6 +27,47 @@ KM_PER_DEG = 111.2
 CELL_KM = 10.0
 CITIES = ("Paris", "Lyon", "Marseille", "Toulouse", "Bordeaux", "Lille", "Nantes", "Strasbourg")
 
+# Every visible label of the figures, per language ("lang" query parameter). City names are not translated.
+TEXT = {
+    "en": {
+        "levels": ("Below detection", "Detected", "Elevated", "High"), "no_samples": "No samples",
+        "faded_none": "Faded: no PFAS detected", "faded_model": "Faded: model within ×{f}",
+        "site": "Production site", "known": "Known PFAS user", "likely": "Likely PFAS user",
+        "t1": "Départements of mainland France, coloured by their highest PFAS level",
+        "t2": "Places tested, in 10 km cells by highest level; cells with no PFAS detected are faded",
+        "t3": "Places tested for surface water, groundwater and drinking water",
+        "surface": "Surface water", "ground": "Groundwater", "drinking": "Drinking water",
+        "t4": "PFAS production sites, known users and likely users in mainland France",
+        "bands": ("Up to 5 km", "5 to 25 km", "25 to 50 km", "Beyond 50 km"),
+        "c5a": "Samples with PFAS detected,", "c5b": "by distance to the nearest producer or known user",
+        "t5": "Detection share by distance band, and the 5, 25 and 50 km rings around one production site",
+        "t6": "Samples per year and the share of samples with PFAS detected", "t6_none": "No samples per year",
+        "per_year": "Samples per year", "share": "Share with PFAS detected", "thousands": "\u202f",
+        "t7": "Water samples within 15 km of {name} in {city}",
+        "t8": "Cells where the model missed by more than its typical error are solid; the rest are faded",
+        "decimal": ".",
+    },
+    "de": {
+        "levels": ("Unter der Nachweisgrenze", "Nachgewiesen", "Erhöht", "Hoch"), "no_samples": "Keine Proben",
+        "faded_none": "Blass: keine PFAS nachgewiesen", "faded_model": "Blass: Modell innerhalb ×{f}",
+        "site": "Produktionsstandort", "known": "Bekannter PFAS-Anwender", "likely": "Wahrscheinlicher PFAS-Anwender",
+        "t1": "Départements des französischen Festlands, gefärbt nach ihrer höchsten PFAS-Stufe",
+        "t2": "Untersuchte Orte in 10-km-Zellen nach höchster Stufe; Zellen ohne Nachweis sind blass",
+        "t3": "Untersuchte Orte für Oberflächenwasser, Grundwasser und Trinkwasser",
+        "surface": "Oberflächenwasser", "ground": "Grundwasser", "drinking": "Trinkwasser",
+        "t4": "PFAS-Produktionsstandorte, bekannte und wahrscheinliche Anwender auf dem französischen Festland",
+        "bands": ("Bis 5 km", "5 bis 25 km", "25 bis 50 km", "Über 50 km"),
+        "c5a": "Proben mit nachgewiesenen PFAS,", "c5b": "nach Distanz zum nächsten Produzenten oder bekannten Anwender",
+        "t5": "Nachweisanteil nach Distanzband und die Ringe von 5, 25 und 50 km um einen Produktionsstandort",
+        "t6": "Proben pro Jahr und Anteil der Proben mit nachgewiesenen PFAS", "t6_none": "Keine Proben pro Jahr",
+        "per_year": "Proben pro Jahr", "share": "Anteil mit PFAS nachgewiesen", "thousands": "\u202f",
+        "t7": "Wasserproben im Umkreis von 15 km um {name} in {city}",
+        "t8": "Zellen, in denen das Modell um mehr als den typischen Fehler danebenlag, sind deckend, die übrigen blass",
+        "decimal": ",",
+    },
+}
+LANGS = tuple(TEXT)
+
 Proj = Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 
@@ -195,8 +236,8 @@ def _panel(x: float, y: float, w: float, h: float) -> str:
     return f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w)}" height="{_f(h)}" rx="2" fill="#fff" fill-opacity="0.88"/>'
 
 
-def _legend_levels(x: float, y: float, note: str = "",
-                   labels=("Below detection", "Detected", "Elevated", "High")) -> str:
+def _legend_levels(x: float, y: float, t: dict, note: str = "") -> str:
+    labels = t["levels"]
     out = [_panel(x - 6, y - 6, 210 if note else 132, 18 * len(labels) + (24 if note else 6))]
     if note:
         out.append(_text(x, y + 18 * len(labels) + 10, note, 12, fill=INK_DIM))
@@ -228,9 +269,9 @@ def _marks(cls: int, x, y) -> str:
     return f'<path d="{d}" fill="{INK}" stroke="{LINE}" stroke-width="1.2"/>'
 
 
-def _facility_key(x: float, y: float) -> str:
+def _facility_key(x: float, y: float, t: dict) -> str:
     out = [_panel(x - 6, y - 14, 136, 66)]
-    for k, (cls, label) in enumerate(((0, "Production site"), (1, "Known PFAS user"), (2, "Likely PFAS user"))):
+    for k, (cls, label) in enumerate(((0, t["site"]), (1, t["known"]), (2, t["likely"]))):
         cy = y + k * 20
         out.append(_marks(cls, [x + 6], [cy]))
         out.append(_text(x + 18, cy + 4, label, 12))
@@ -272,7 +313,7 @@ def _local_dots(p: Frame, water: pd.DataFrame) -> str:
 # Chapters
 # ----------------------------------------------------------------------------------------------------------------
 
-def _c1(snap: Snapshot, story: dict, geo: Geo) -> bytes:
+def _c1(snap: Snapshot, story: dict, geo: Geo, t: dict) -> bytes:
     p = Frame(FRANCE, 600, 600)
     lv = {d["code"]: d["level"] for d in story["departements"]}
 
@@ -281,19 +322,19 @@ def _c1(snap: Snapshot, story: dict, geo: Geo) -> bytes:
             return LAND
         return NO_DATA if lv[code] is None else LEVEL[lv[code]]
 
-    body = geo.defs(p) + geo.filled(p, fill) + geo.context(p, outlines=False) + _legend_levels(14, 470) + \
-        f'<rect x="14" y="542" width="12" height="12" fill="{NO_DATA}"/>' + _text(32, 552.5, "No samples", 12)
-    return _svg(p.w, p.h, "Départements of mainland France filled by their highest PFAS level", body)
+    body = geo.defs(p) + geo.filled(p, fill) + geo.context(p, outlines=False) + _legend_levels(14, 470, t) + \
+        f'<rect x="14" y="542" width="12" height="12" fill="{NO_DATA}"/>' + _text(32, 552.5, t["no_samples"], 12)
+    return _svg(p.w, p.h, t["t1"], body)
 
 
-def _c2(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes:
+def _c2(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame, t: dict) -> bytes:
     p = Frame(FRANCE, 600, 600)
     cells = _cells(p, water["lon"], water["lat"], water["level"], faded=water["level"].to_numpy() == 1)
-    body = geo.defs(p) + geo.land() + cells + geo.context(p) + _legend_levels(14, 470, "Faded: nothing detected")
-    return _svg(p.w, p.h, "Places tested, in 10 km cells by highest level; cells with nothing detected are faded", body)
+    body = geo.defs(p) + geo.land() + cells + geo.context(p) + _legend_levels(14, 470, t, t["faded_none"])
+    return _svg(p.w, p.h, t["t2"], body)
 
 
-def _c3(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes:
+def _c3(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame, t: dict) -> bytes:
     names = {v: k for k, v in KEYS.items()}
     p = Frame(FRANCE, 600, 600, pad=9)  # drawn at 600 and scaled to 400 per panel, so the geometry is shared
     panels = [geo.defs(p)]
@@ -301,14 +342,14 @@ def _c3(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes:
         rows = water[water["matrix"] == names[key]]
         inner = geo.land() + _cells(p, rows["lon"], rows["lat"], rows["level"]) + geo.context(p, cities=False)
         panels.append(f'<g transform="translate({i * 400 + 6} 34) scale({388 / 600:.4f})">{inner}</g>')
-        panels.append(_text(i * 400 + 200, 22, names[key], 17, "middle", 600))
-    return _svg(1200, 434, "Places tested for surface water, groundwater and drinking water", "".join(panels))
+        panels.append(_text(i * 400 + 200, 22, t[key], 17, "middle", 600))
+    return _svg(1200, 434, t["t3"], "".join(panels))
 
 
-def _c4(snap: Snapshot, story: dict, geo: Geo) -> bytes:
+def _c4(snap: Snapshot, story: dict, geo: Geo, t: dict) -> bytes:
     p = Frame(FRANCE, 600, 600)
-    body = geo.defs(p) + geo.land() + geo.context(p, cities=False) + _facility_marks(p, snap.facilities) + _facility_key(16, 520)
-    return _svg(p.w, p.h, "PFAS production sites, known users and likely users in mainland France", body)
+    body = geo.defs(p) + geo.land() + geo.context(p, cities=False) + _facility_marks(p, snap.facilities) + _facility_key(16, 520, t)
+    return _svg(p.w, p.h, t["t4"], body)
 
 
 def _producer(snap: Snapshot, story: dict) -> tuple[float, float, str] | None:
@@ -322,12 +363,12 @@ def _producer(snap: Snapshot, story: dict) -> tuple[float, float, str] | None:
     return float(r["lon"]), float(r["lat"]), f"{r['name']}, {r['city']}"
 
 
-def _c5(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes:
-    bands = (("Up to 5 km", "le5"), ("5 to 25 km", "5_25"), ("25 to 50 km", "25_50"), ("Beyond 50 km", "gt50"))
+def _c5(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame, t: dict) -> bytes:
+    bands = tuple(zip(t["bands"], ("le5", "5_25", "25_50", "gt50")))
     shares = [story["distance"][k]["detection_share"] for _, k in bands]
     top = max(max(shares), 0.01)
-    out = [_text(16, 40, "Samples with PFAS detected,", 15, weight=600),
-           _text(16, 60, "by distance to the nearest producer or known user", 13, fill=INK_DIM)]
+    out = [_text(16, 40, t["c5a"], 15, weight=600),
+           _text(16, 60, t["c5b"], 13, fill=INK_DIM)]
     for k, ((label, _), s) in enumerate(zip(bands, shares)):
         y = 100 + k * 64
         out.append(_text(16, y, label, 14))
@@ -342,15 +383,15 @@ def _c5(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes:
         out.append(f'<g transform="translate(460 0)">{_clip(p, inner, "c5clip")}'
                    f'<rect width="420" height="420" fill="none" stroke="{INK_DIM}"/></g>')
         out.append(_text(880, 440, name, 12, "end", fill=INK_DIM))
-    return _svg(896, 450, "Detection share by distance band, and the 5, 25 and 50 km rings around one production site",
+    return _svg(896, 450, t["t5"],
                 "".join(out))
 
 
-def _c6(snap: Snapshot, story: dict, geo: Geo) -> bytes:
+def _c6(snap: Snapshot, story: dict, geo: Geo, t: dict) -> bytes:
     years = story["years"]
     w, h, left, right, base, height = 820, 380, 56, 56, 320, 260
     if not years:
-        return _svg(w, h, "No samples per year", "")
+        return _svg(w, h, t["t6_none"], "")
     top = max(y["samples"] for y in years)
     step = (w - left - right) / len(years)
     out = [f'<line x1="{left}" y1="{base}" x2="{w - right}" y2="{base}" stroke="{INK_DIM}"/>']
@@ -362,17 +403,17 @@ def _c6(snap: Snapshot, story: dict, geo: Geo) -> bytes:
             out.append(_text(left + (i + 0.5) * step, base + 18, str(y["year"]), 12, "middle"))
     pts = " ".join(f"{_f(left + (i + 0.5) * step)},{_f(base - height * y['detection_share'])}" for i, y in enumerate(years))
     out.append(f'<polyline points="{pts}" fill="none" stroke="{LEVEL[4]}" stroke-width="2.5" stroke-linejoin="round"/>')
-    out.append(_text(left - 8, base - height + 4, f"{top:,}".replace(",", " "), 12, "end", fill=INK_DIM))
+    out.append(_text(left - 8, base - height + 4, f"{top:,}".replace(",", t["thousands"]), 12, "end", fill=INK_DIM))
     out.append(_text(left - 8, base + 4, "0", 12, "end", fill=INK_DIM))
     out.append(_text(w - right + 8, base - height + 4, "100%", 12, fill=LEVEL[4]))
     out.append(_text(w - right + 8, base + 4, "0%", 12, fill=LEVEL[4]))
-    out.append(f'<rect x="{left}" y="20" width="12" height="12" fill="{NO_DATA}"/>' + _text(left + 18, 30.5, "Samples per year", 12))
+    out.append(f'<rect x="{left}" y="20" width="12" height="12" fill="{NO_DATA}"/>' + _text(left + 18, 30.5, t["per_year"], 12))
     out.append(f'<line x1="{left + 150}" y1="26" x2="{left + 168}" y2="26" stroke="{LEVEL[4]}" stroke-width="2.5"/>'
-               + _text(left + 174, 30.5, "Share with PFAS detected", 12))
-    return _svg(w, h, "Samples per year and the share of samples with PFAS detected", "".join(out))
+               + _text(left + 174, 30.5, t["share"], 12))
+    return _svg(w, h, t["t6"], "".join(out))
 
 
-def _c7(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes | None:
+def _c7(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame, t: dict) -> bytes | None:
     hot = story.get("hotspot")
     if not hot:
         return None
@@ -380,11 +421,11 @@ def _c7(snap: Snapshot, story: dict, geo: Geo, water: pd.DataFrame) -> bytes | N
     x, y = p(hot["lon"], hot["lat"])
     inner = geo.defs(p) + geo.land() + geo.context(p) + _local_dots(p, water) + _facility_marks(p, snap.facilities) + \
         _rings(p, hot["lon"], hot["lat"], (5,)) + _text(float(x), float(y) - 12, hot["name"], 14, "middle", 600, halo=True)
-    body = _clip(p, inner, "c7clip") + _legend_levels(14, 520)
-    return _svg(p.w, p.h, f"Water samples within 15 km of {hot['name']} in {hot['city']}", body)
+    body = _clip(p, inner, "c7clip") + _legend_levels(14, 520, t)
+    return _svg(p.w, p.h, t["t7"].format(name=hot["name"], city=hot["city"]), body)
 
 
-def _c8(snap: Snapshot, story: dict, geo: Geo) -> bytes:
+def _c8(snap: Snapshot, story: dict, geo: Geo, t: dict) -> bytes:
     water_codes = [m["code"] for m in snap.matrices if m["unit_group"] == "water"]
     s = snap.samples[snap.samples["matrix"].isin(water_codes) & snap.samples["predicted"].notna()]
     loc = snap.locations.iloc[s["location"].to_numpy()]
@@ -393,17 +434,18 @@ def _c8(snap: Snapshot, story: dict, geo: Geo) -> bytes:
     hit = np.abs(np.log1p(value) - np.log1p(pred)) <= miss  # same error as web/src/workers/filter.ts
     p = Frame(FRANCE, 600, 600)
     cells = _cells(p, loc["lon"], loc["lat"], levels(value, snap.thresholds["water"]), faded=hit)
-    note = f"Faded: model within ×{story['model']['typical_factor']:.1f}".replace(".0", "")
-    body = geo.defs(p) + geo.land() + cells + geo.context(p) + _legend_levels(14, 470, note)
-    return _svg(p.w, p.h, "Cells where the model missed by more than its typical error are solid, the rest faded", body)
+    f = f"{story['model']['typical_factor']:.1f}".replace(".0", "").replace(".", t["decimal"])
+    note = t["faded_model"].format(f=f)
+    body = geo.defs(p) + geo.land() + cells + geo.context(p) + _legend_levels(14, 470, t, note)
+    return _svg(p.w, p.h, t["t8"], body)
 
 
-def build_figures(snap: Snapshot, story: dict, geo_dir: Path | str) -> dict[str, bytes]:
-    """Chapter id -> SVG bytes. c7 is absent without a hotspot; chapter 9 has no figure."""
-    geo, water = Geo(geo_dir), _water(snap)
+def build_figures(snap: Snapshot, story: dict, geo_dir: Path | str, lang: str = "en") -> dict[str, bytes]:
+    """Chapter id -> SVG bytes in `lang`. c7 is absent without a hotspot; chapter 9 has no figure."""
+    geo, water, t = Geo(geo_dir), _water(snap), TEXT[lang]
     out = {
-        "c1": _c1(snap, story, geo), "c2": _c2(snap, story, geo, water), "c3": _c3(snap, story, geo, water),
-        "c4": _c4(snap, story, geo), "c5": _c5(snap, story, geo, water), "c6": _c6(snap, story, geo),
-        "c7": _c7(snap, story, geo, water), "c8": _c8(snap, story, geo),
+        "c1": _c1(snap, story, geo, t), "c2": _c2(snap, story, geo, water, t), "c3": _c3(snap, story, geo, water, t),
+        "c4": _c4(snap, story, geo, t), "c5": _c5(snap, story, geo, water, t), "c6": _c6(snap, story, geo, t),
+        "c7": _c7(snap, story, geo, water, t), "c8": _c8(snap, story, geo, t),
     }
     return {k: v for k, v in out.items() if v is not None}

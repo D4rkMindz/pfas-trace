@@ -187,3 +187,12 @@ def test_predict_p95(client):
     p95 = float(np.percentile(times, 95))
     print(f"predict p95 {p95 * 1000:.0f} ms")
     assert p95 < 0.3
+
+
+def test_story_figure_language(client):
+    en, de = client.get("/api/story/c1.svg"), client.get("/api/story/c1.svg?lang=de")
+    assert client.get("/api/story/c1.svg?lang=en").content == en.content
+    assert b"Nachweisgrenze" in de.content and b"Below detection" not in de.content
+    assert b"Below detection" in en.content and b"Nachweisgrenze" not in en.content
+    assert en.headers["etag"] != de.headers["etag"]
+    assert client.get("/api/story/c1.svg?lang=fr").status_code == 422

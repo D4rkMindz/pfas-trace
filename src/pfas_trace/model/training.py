@@ -11,6 +11,10 @@ One call of `fit_and_log` is one MLflow run:
 - artifacts: epoch history and test predictions (for custom presentation graphs), diagnostic
   plots, preprocessing objects, the datasets and the PyTorch model with signature
 
+A per-chemical model (`Split.y_chemicals`) also logs the RMSE over each sample's own panel (`own_panel_rmse`), its
+green label (a `GreenDecision` fit on the validation outputs of the first stage, `decision/green.joblib`) with the
+label metrics of `chemicals.label_metrics`, and `evaluation/test_per_chemical.csv`.
+
 All metrics are on the `log1p(pfas_sum)` scale, like the baseline.
 """
 import copy
@@ -21,7 +25,7 @@ import subprocess
 import tempfile
 import time
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -39,8 +43,9 @@ from matplotlib.ticker import MaxNLocator
 from mlflow.models import infer_signature
 from sklearn.metrics import f1_score, mean_absolute_error, r2_score, roc_auc_score, root_mean_squared_error
 
+from pfas_trace.model.chemicals import GreenDecision, chemical_metrics, label_metrics, panel_sum
 from pfas_trace.model.cnn import RegressionCNN
-from pfas_trace.repository.features import TARGET_COLUMN
+from pfas_trace.repository.features import LOCATION_COLUMN, TARGET_COLUMN
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +67,8 @@ _BLUE_RAMP = LinearSegmentedColormap.from_list(
 class TrainConfig:
     max_epochs: int = 50
     patience: int = 5
+    # Early stopping may fire only from this epoch on, e.g. after the noisy high-learning-rate part of OneCycle.
+    min_epochs: int = 0
     batch_size: int = 512
     eval_batch_size: int = 8192
     learning_rate: float = 1e-3
@@ -69,20 +76,31 @@ class TrainConfig:
     optimizer: Literal["adam", "adamw"] = "adam"
     scheduler: Literal["none", "onecycle"] = "none"
     grad_clip_norm: float | None = None
+    # After early stopping, retrain from the initial weights on fit + val for best_epoch epochs, with a learning-rate
+    # schedule over those epochs; only that model is evaluated on test, logged and returned.
+    refit_on_val: bool = False
     seed: int = 42
 
 
 @dataclass
 class Split:
-    """Model-ready arrays of one split. `frame` holds the source rows for logging."""
+    """Model-ready arrays of one split. `frame` holds the source rows for logging; a per-chemical model also gets
+    the per-chemical targets of `chemicals.chemical_targets` (`y_chemicals`)."""
     X: np.ndarray
     y: np.ndarray
     matrix: np.ndarray
     frame: pd.DataFrame
     weight: np.ndarray | None = None
+    y_chemicals: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.y)
+
+    def targets(self) -> np.ndarray:
+        """The training target: log1p(pfas_sum), followed by the per-chemical targets if there are any."""
+        if self.y_chemicals is None:
+            return self.y
+        return np.column_stack([self.y, self.y_chemicals]).astype(np.float32)
 
 
 @dataclass
@@ -207,7 +225,50 @@ def _split_metrics(evaluation: _Evaluation, split: Split, prefix: str) -> dict[s
         })
     for row in per_matrix_metrics(split.y, prediction, split.matrix).itertuples():
         metrics[f"{prefix}rmse_{metric_key(row.matrix)}"] = row.rmse
+    if split.y_chemicals is not None and "p_chemical" in evaluation.outputs:
+        own = own_panel_sum(evaluation.outputs, split.y_chemicals)
+        known = ~np.isnan(own)
+        metrics[f"{prefix}own_panel_rmse"] = float(root_mean_squared_error(split.y[known], own[known]))
     return metrics
+
+
+def own_panel_sum(outputs: Mapping[str, np.ndarray], y_chemicals: np.ndarray) -> np.ndarray:
+    """The sum over each sample's own panel (the chemicals its lab analysed); NaN where the panel is unknown."""
+    analysed = ~np.isnan(y_chemicals)
+    own, _ = panel_sum(outputs["p_chemical"], outputs["level_chemical"], analysed)
+    return np.where(analysed.any(axis=1), own, np.nan)
+
+
+def fit_green_decision(outputs: Mapping[str, np.ndarray], val: Split, matrices: Sequence[str]) -> GreenDecision:
+    """The green label of a per-chemical model, fit on its outputs for the validation rows (folds by station)."""
+    return GreenDecision(matrices).fit(
+        outputs, val.matrix, val.frame["year"].to_numpy(dtype=float), val.y > 0, val.frame[LOCATION_COLUMN].to_numpy()
+    )
+
+
+def chemical_evaluation(
+    outputs: Mapping[str, np.ndarray], test: Split, decision: GreenDecision, chemicals: Sequence[str]
+) -> tuple[dict[str, float], pd.DataFrame, pd.DataFrame]:
+    """The test results of a per-chemical model beyond the served sum: the label metrics and `own_panel_rmse`, the
+    columns it adds to the test predictions (`y_pred_own`, `p_present`, `present`) and the per-chemical table."""
+    score = decision.score(outputs, test.matrix, test.frame["year"].to_numpy(dtype=float))
+    own = own_panel_sum(outputs, test.y_chemicals)
+    known = ~np.isnan(own)
+    metrics = {
+        **label_metrics(score, test.y > 0, decision.threshold, decision.both_80),
+        "own_panel_rmse": float(root_mean_squared_error(test.y[known], own[known])),
+    }
+    columns = pd.DataFrame({"y_pred_own": own, "p_present": score, "present": score >= decision.threshold})
+    return metrics, columns, chemical_metrics(outputs, test.y_chemicals, chemicals)
+
+
+def log_chemical_artifacts(decision: GreenDecision, table: pd.DataFrame) -> None:
+    """Log the green decision (`decision/green.joblib`, which `Champion` loads) and the per-chemical table."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "green.joblib"
+        joblib.dump(decision, path)
+        mlflow.log_artifact(str(path), artifact_path="decision")
+    mlflow.log_text(table.to_csv(index=False), "evaluation/test_per_chemical.csv")
 
 
 def _steps_per_epoch(n_rows: int, batch_size: int) -> int:
@@ -221,12 +282,50 @@ def _make_optimizer(model: RegressionCNN, config: TrainConfig) -> torch.optim.Op
     return torch.optim.Adam(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
 
 
-def _make_scheduler(optimizer: torch.optim.Optimizer, config: TrainConfig, steps_per_epoch: int):
+def _make_scheduler(optimizer: torch.optim.Optimizer, config: TrainConfig, total_steps: int):
     if config.scheduler == "onecycle":
-        return torch.optim.lr_scheduler.OneCycleLR(
-            optimizer, max_lr=config.learning_rate, total_steps=config.max_epochs * steps_per_epoch,
-        )
+        return torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=config.learning_rate, total_steps=total_steps)
     return None
+
+
+def _train_epoch(
+    model: RegressionCNN,
+    X: torch.Tensor,
+    y: torch.Tensor,
+    w: torch.Tensor | None,
+    optimizer: torch.optim.Optimizer,
+    scheduler,
+    config: TrainConfig,
+    generator: torch.Generator,
+    max_grad_norm: float,
+) -> tuple[dict[str, torch.Tensor], torch.Tensor, int, int]:
+    """One pass over the rows in random batches; returns (loss term sums, grad norm sum, rows seen, batches)."""
+    model.train()
+    term_sums: dict[str, torch.Tensor] = {}
+    grad_norm_sum = torch.zeros((), device=X.device)
+    n_seen = 0
+    n_batches = 0
+    order = torch.randperm(len(X), generator=generator).to(X.device)
+    for begin in range(0, len(X), config.batch_size):
+        index = order[begin:begin + config.batch_size]
+        if len(index) < 2:
+            continue
+        out = model.outputs(X[index])
+        terms = model.loss_terms(out, y[index], w[index] if w is not None else None)
+
+        optimizer.zero_grad(set_to_none=True)
+        terms["loss"].backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+        optimizer.step()
+        if scheduler is not None:
+            scheduler.step()
+
+        for key, value in terms.items():
+            term_sums[key] = term_sums.get(key, 0.0) + value.detach() * len(index)
+        grad_norm_sum += grad_norm.detach()
+        n_seen += len(index)
+        n_batches += 1
+    return term_sums, grad_norm_sum, n_seen, n_batches
 
 
 def fit_and_log(
@@ -255,20 +354,28 @@ def fit_and_log(
         description: Run description shown in the MLflow UI.
         preprocessors: Fitted objects needed to rebuild the inputs, saved as joblib artifacts.
         input_columns: Names of the model input columns, logged with the scaler statistics.
+
+    The summary metrics include `best_fit_rmse` and `fit_gap` (validation minus fit RMSE of the kept model).
+    With `config.refit_on_val` the model is retrained on fit + val rows for `best_epoch` epochs after early
+    stopping (not with sample weights), with its own learning-rate schedule over those epochs; epoch history and
+    `best_*` metrics still describe the first stage.
     """
+    if config.refit_on_val and fit.weight is not None:
+        raise ValueError("refit_on_val does not support sample weights")
     device = pick_device()
     model = model.to(device)
+    initial_state = copy.deepcopy(model.state_dict())
     generator = torch.Generator().manual_seed(config.seed)
 
     X_fit = torch.from_numpy(fit.X).to(device)
-    y_fit = torch.from_numpy(fit.y).to(device)
+    y_fit = torch.from_numpy(fit.targets()).to(device)
     w_fit = torch.from_numpy(fit.weight).to(device) if fit.weight is not None else None
-    X_val, y_val = torch.from_numpy(val.X).to(device), torch.from_numpy(val.y).to(device)
-    X_test, y_test = torch.from_numpy(test.X).to(device), torch.from_numpy(test.y).to(device)
+    X_val, y_val = torch.from_numpy(val.X).to(device), torch.from_numpy(val.targets()).to(device)
+    X_test, y_test = torch.from_numpy(test.X).to(device), torch.from_numpy(test.targets()).to(device)
 
     steps_per_epoch = _steps_per_epoch(len(fit), config.batch_size)
     optimizer = _make_optimizer(model, config)
-    scheduler = _make_scheduler(optimizer, config, steps_per_epoch)
+    scheduler = _make_scheduler(optimizer, config, config.max_epochs * steps_per_epoch)
     max_grad_norm = config.grad_clip_norm if config.grad_clip_norm is not None else math.inf
     n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
@@ -309,34 +416,11 @@ def fit_and_log(
         run_start = time.perf_counter()
 
         for epoch in range(1, config.max_epochs + 1):
-            model.train()
-            term_sums: dict[str, torch.Tensor] = {}
-            grad_norm_sum = torch.zeros((), device=device)
-            n_seen = 0
-            n_batches = 0
-
             _sync(device)
             epoch_start = time.perf_counter()
-            order = torch.randperm(len(fit), generator=generator).to(device)
-            for begin in range(0, len(fit), config.batch_size):
-                index = order[begin:begin + config.batch_size]
-                if len(index) < 2:
-                    continue
-                out = model.outputs(X_fit[index])
-                terms = model.loss_terms(out, y_fit[index], w_fit[index] if w_fit is not None else None)
-
-                optimizer.zero_grad(set_to_none=True)
-                terms["loss"].backward()
-                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
-                optimizer.step()
-                if scheduler is not None:
-                    scheduler.step()
-
-                for key, value in terms.items():
-                    term_sums[key] = term_sums.get(key, 0.0) + value.detach() * len(index)
-                grad_norm_sum += grad_norm.detach()
-                n_seen += len(index)
-                n_batches += 1
+            term_sums, grad_norm_sum, n_seen, n_batches = _train_epoch(
+                model, X_fit, y_fit, w_fit, optimizer, scheduler, config, generator, max_grad_norm,
+            )
             _sync(device)
             train_seconds = time.perf_counter() - epoch_start
 
@@ -372,21 +456,59 @@ def fit_and_log(
                 run_name, epoch, config.max_epochs, metrics["train_loss"], metrics["val_rmse"], epoch_seconds,
             )
 
-            if epochs_without_improvement >= config.patience:
+            if epochs_without_improvement >= config.patience and epoch >= config.min_epochs:
                 break
 
         total_train_seconds = time.perf_counter() - run_start
         model.load_state_dict(best_state)
+
+        # The over-fitting check: validation minus fit RMSE of the kept model.
+        best_fit_rmse = regression_metrics(
+            fit.y, _evaluate(model, X_fit, y_fit, config.eval_batch_size).outputs["prediction"]
+        )["rmse"]
+
+        # The label learns from the validation outputs of this model, before a refit has seen the validation rows.
+        decision = None
+        if fit.y_chemicals is not None:
+            best_val = _evaluate(model, X_val, y_val, config.eval_batch_size)
+            decision = fit_green_decision(best_val.outputs, val, sorted(set(fit.matrix)))
+
+        refit_metrics: dict[str, float] = {}
+        if config.refit_on_val:
+            model.load_state_dict(initial_state)
+            X_all, y_all = torch.cat([X_fit, X_val]), torch.cat([y_fit, y_val])
+            mlflow.log_param("n_refit_rows", len(X_all))
+            optimizer = _make_optimizer(model, config)
+            # Its own schedule over best_epoch epochs: it ends with the learning rate wound down, not at stage 1's
+            # mid-schedule learning rate, where single epochs are noisy.
+            scheduler = _make_scheduler(optimizer, config, best_epoch * _steps_per_epoch(len(X_all), config.batch_size))
+            for epoch in range(1, best_epoch + 1):
+                term_sums, _, n_seen, _ = _train_epoch(
+                    model, X_all, y_all, None, optimizer, scheduler, config, generator, max_grad_norm,
+                )
+                refit_loss = float(term_sums["loss"]) / n_seen
+                mlflow.log_metric("refit_train_loss", refit_loss, step=epoch)
+                logger.info("%s refit epoch %d/%d: train_loss=%.4f", run_name, epoch, best_epoch, refit_loss)
+            refit_metrics["refit_epochs"] = best_epoch
 
         test_eval = _evaluate(model, X_test, y_test, config.eval_batch_size)
         test_metrics = _split_metrics(test_eval, test, prefix="")
         # Same keys as the baseline runs: rmse, mae, r2 (+ auc, f1, rmse_<matrix>) on the test split.
         test_metrics = {key: value for key, value in test_metrics.items() if key not in test_eval.terms}
         test_metrics = {(f"test_{k}" if k.startswith("rmse_") else k): v for k, v in test_metrics.items()}
+        chemical_columns = chemical_table = None
+        if decision is not None:
+            label, chemical_columns, chemical_table = chemical_evaluation(
+                test_eval.outputs, test, decision, getattr(model, "chemicals", ())
+            )
+            test_metrics.update(label)
         summary = {
             **test_metrics,
             "best_epoch": best_epoch,
             "best_val_rmse": best_val_rmse,
+            "best_fit_rmse": best_fit_rmse,
+            "fit_gap": best_val_rmse - best_fit_rmse,
+            **refit_metrics,
             "epochs_trained": len(history),
             "total_train_time_s": total_train_seconds,
             "mean_epoch_time_s": float(np.mean([h["epoch_time_s"] for h in history])),
@@ -398,6 +520,9 @@ def fit_and_log(
 
         history_df = pd.DataFrame(history)
         predictions = _predictions_frame(test, test_eval)
+        if decision is not None:
+            predictions = pd.concat([predictions, chemical_columns], axis=1)
+            log_chemical_artifacts(decision, chemical_table)
         matrix_table = per_matrix_metrics(test.y, test_eval.outputs["prediction"], test.matrix)
         _log_tables(history_df, predictions, matrix_table)
         _log_figures(history_df, predictions, matrix_table, run_name)

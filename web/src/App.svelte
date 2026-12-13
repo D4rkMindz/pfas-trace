@@ -1,18 +1,21 @@
 <script lang="ts">
   import type * as maplibregl from 'maplibre-gl';
-  import { fetchFacilities, fetchHealth, fetchLocations, fetchMeta, fetchSamples, fetchStory, type Columns, type Meta } from './lib/api';
+  import { fetchFacilities, fetchHealth, fetchLocations, fetchMeta, fetchSamples, fetchSplit, fetchStory, type Columns, type Meta } from './lib/api';
   import { levelOf, type Level } from './lib/levels';
   import type { Story } from './lib/story';
+  import { named, t } from './lib/i18n.svelte';
   import { FRANCE_BOUNDS } from './map/style';
-  import { LEVEL_RGB, pendingRing, divergingRgb, facilityLayer, locationLayer, type LocationBuffers } from './map/layers';
+  import { LEVEL_RGB, pendingRing, divergingRgb, facilityLayer, locationLayer, splitLayers, type LocationBuffers } from './map/layers';
   import MapView from './map/Map.svelte';
   import Controls from './ui/Controls.svelte';
   import Inspector from './ui/Inspector.svelte';
   import Legend from './ui/Legend.svelte';
+  import Spinner from './ui/Spinner.svelte';
   import WhatIf from './ui/WhatIf.svelte';
   import YearRuler from './ui/YearRuler.svelte';
   import type { FilterResult, SampleColumns } from './workers/filter';
 
+  let mapReady = $state(false);
   let status = $state('checking API...');
   let unavailable = $state(false);
   let from = $state(2010);
@@ -28,8 +31,11 @@
   // State, so the filter effect posts again once the worker has its data.
   let worker = $state<Worker>();
   let freeCodes = $state<number[]>([]);
-  let freeMode = $state<'measured' | 'predicted' | 'error'>('measured');
+  let freeMode = $state<'measured' | 'predicted' | 'error' | 'split'>('measured');
   let facShow = $state<[boolean, boolean, boolean]>([true, true, true]);
+  // Hidden dev mode, reachable only as /map#dev: adds the training split as a colour mode.
+  let dev = $state(location.hash === '#dev');
+  let splitShow = $state<[boolean, boolean, boolean]>([true, true, true]);
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const first = $derived(story?.places.first_year ?? 2010);
@@ -37,9 +43,17 @@
 
   const layers = $derived([
     card?.kind === 'point' && pendingRing(card),
-    buffers && locationLayer(buffers),
+    buffers && (freeMode === 'split' && result ? splitLayers(buffers, result.r.splits, splitShow) : locationLayer(buffers)),
     facilities && facilityLayer(facilities as never, facShow),
-  ].filter(Boolean));
+  ].flat().filter(Boolean));
+  const splitCounts = $derived.by(() => {
+    const c = [0, 0, 0];
+    if (freeMode === 'split' && result) for (const m of result.r.splits) for (let s = 0; s < 3; s++) c[s]! += (m >> s) & 1;
+    return c;
+  });
+  $effect(() => { if (!dev && freeMode === 'split') freeMode = 'measured'; });
+  // The worker answers its last filter again once it has the split column.
+  $effect(() => { if (dev && worker) fetchSplit().then((c) => worker?.postMessage({ split: (c.split as Uint8Array).slice() }), console.error); });
 
   // Dots are rebuilt from the worker result, so a colour mode change needs no refilter.
   $effect(() => {
@@ -63,11 +77,12 @@
     // Budget marks, read by the Playwright suite: worker round trip plus buffer build, and the first paint of dots.
     if (performance.getEntriesByName('filter-start').length) performance.measure('filter', 'filter-start');
     if (!performance.getEntriesByName('map-interactive').length) requestAnimationFrame(() => performance.mark('map-interactive'));
+    mapReady = true;
   });
 
   $effect(() => {
     if (worker) performance.mark('filter-start');
-    worker?.postMessage({ filter: { matrices: [...freeCodes], yearFrom: from, yearTo: to, colourMode: freeMode } });
+    worker?.postMessage({ filter: { matrices: [...freeCodes], yearFrom: from, yearTo: to, colourMode: freeMode === 'split' ? 'measured' : freeMode } });
   });
 
   // The year range follows the data until the visitor drags the ruler.
@@ -85,7 +100,7 @@
   function pickAt(x: number, y: number, lon: number, lat: number) {
     opener = document.activeElement;
     performance.mark('inspector-start');
-    const hit = overlay?.pickObject({ x, y, radius: 8, layerIds: ['locations'] });
+    const hit = overlay?.pickObject({ x, y, radius: 8, layerIds: ['locations', 'split-0', 'split-1', 'split-2'] });
     card = hit && hit.index >= 0 ? { kind: 'place', id: hit.index, origin: { x, y } } : { kind: 'point', lon, lat };
   }
   const onclick = (e: maplibregl.MapMouseEvent) => pickAt(e.point.x, e.point.y, e.lngLat.lng, e.lngLat.lat);
@@ -112,7 +127,7 @@
     addEventListener('keydown', h);
     return () => removeEventListener('keydown', h);
   });
-  const groups = $derived(Object.fromEntries((meta?.source_groups ?? []).map((g) => [g.name, g.label])));
+  const groups = $derived(Object.fromEntries((meta?.source_groups ?? []).map((g) => [g.name, named(g.name, g.label)])));
   const matrixName = $derived(meta?.matrices.find((m) => m.code === freeCodes[0])?.name ?? '');
 
   $effect(() => {
@@ -121,7 +136,7 @@
     const failed = (e: unknown) => {
       if (s.aborted) return;
       unavailable = true;
-      status = `data unavailable (${e instanceof Error ? e.message : e})`;
+      status = e instanceof Error ? e.message : String(e);
     };
     fetchHealth(s).then((h) => (status = `API ${h.status}`), failed);
     // The story gives the year range and the model's typical error; the map works without it.
@@ -143,19 +158,22 @@
   });
 </script>
 
+<svelte:window onhashchange={() => (dev = location.hash === '#dev')} />
 {#if crosshair}<div class="cross" aria-hidden="true"></div>{/if}
-<a class="back" href="/">Back to the story</a>
+<svelte:head><title>{t('page.title', { title: t('nav.map') })}</title></svelte:head>
+<a class="back" href="/">{t('map.back')}</a>
 <MapView {layers} onready={(m, o) => ready(m, o as never)} />
 <Legend sites cutoffs={meta?.thresholds[freeGroup] ?? [100, 500]} unit={freeGroup === 'solid' ? 'ng/kg' : 'ng/l'} group={freeGroup} />
 {#if meta}
-  <Controls matrices={meta.matrices} bind:codes={freeCodes} bind:mode={freeMode} bind:facilities={facShow} onfly={flyTo} />
+  <Controls matrices={meta.matrices} bind:codes={freeCodes} bind:mode={freeMode} bind:facilities={facShow} {dev} bind:splits={splitShow} {splitCounts} onfly={flyTo} />
 {/if}
 {#if card?.kind === 'place'}
   {#key card.id}<Inspector bind:this={inspector} id={card.id} origin={card.origin} onclose={close} {groups} />{/key}
 {:else if card?.kind === 'point' && matrixName}
   <WhatIf lon={card.lon} lat={card.lat} matrix={matrixName} year={last} onclose={close} {groups} />
 {/if}
-<span class="sr" role="status">{unavailable ? status : ''}</span>
+{#if !mapReady && !unavailable}<div class="boot"><Spinner label={t('map.loading')} /></div>{/if}
+<span class="sr" role="status">{unavailable ? t('map.unavailable', { error: status }) : ''}</span>
 <YearRuler {first} {last} bind:from bind:to />
 
 <style>
@@ -166,5 +184,6 @@
   .back:hover { background: var(--slate-2); }
   .back:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   @media (max-width: 45rem) { .back { left: var(--s-2); top: var(--s-2); } }
+  .boot { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; background: var(--sea); pointer-events: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

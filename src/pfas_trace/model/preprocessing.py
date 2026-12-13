@@ -27,8 +27,9 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from pfas_trace.repository.features import LOCATION_COLUMN, LOCATION_ID_COLUMN, TARGET_COLUMN
 from pfas_trace.split import split_by_group
@@ -121,9 +122,31 @@ def make_source_grid_preprocessor(grid_columns: Sequence[str], clip_km: float = 
     ])
 
 
-def make_context_preprocessor() -> Pipeline:
-    """Preprocessing of the context columns (`year`): standardise with the training statistics."""
-    return Pipeline([("scale", StandardScaler())])
+def to_float64(x: pd.DataFrame) -> np.ndarray:
+    """Nullable integer columns (pd.NA) as float64 (NaN), which scikit-learn accepts."""
+    return x.astype("float64").to_numpy()
+
+
+def make_context_preprocessor(columns: Sequence[str] = ("year",), min_frequency: int = 1000) -> ColumnTransformer:
+    """Preprocessing of the context columns among `columns`, fitted on a slice of the raw table.
+
+    `year` and `month` are standardised. `n_substances` (NA where the lab count is unreliable) becomes the median
+    plus a missing flag, then standardised. `dataset_name` and `matrix` (for a model without a matrix input of its
+    own, `Simple1DCNN`) are one-hot encoded; categories with fewer than `min_frequency` training rows, and unseen
+    ones, share one column. `year`, when given, is always the first output column (`OptimizedSourceTransformer`
+    encodes it piecewise).
+    """
+    numeric = FunctionTransformer(to_float64, feature_names_out="one-to-one")
+    steps = {
+        "year": [numeric, StandardScaler()],
+        "month": [numeric, StandardScaler()],
+        "n_substances": [numeric, SimpleImputer(strategy="median", add_indicator=True), StandardScaler()],
+        "dataset_name": [OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=min_frequency,
+                                       sparse_output=False)],
+        "matrix": [OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=min_frequency, sparse_output=False)],
+    }
+    parts = [(name, make_pipeline(*steps[name]), [name]) for name in steps if name in columns]
+    return ColumnTransformer(parts, verbose_feature_names_out=False)
 
 
 class CategoryEncoder:

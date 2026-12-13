@@ -1,6 +1,8 @@
 <script lang="ts">
+  import Spinner from './Spinner.svelte';
   import { fetchPlace, type Place } from '../lib/api';
   import { concentration } from '../lib/format';
+  import { i18n, named, t } from '../lib/i18n.svelte';
   import type { Level } from '../lib/levels';
   import PlaceRecord from './PlaceRecord.svelte';
 
@@ -36,33 +38,33 @@
   export async function fold() { await move(true); onclose(); }
 </script>
 
-<aside bind:this={el} class="card" tabindex="-1" aria-label="Place inspector">
-  <button type="button" class="x" onclick={fold}>Close</button>
+<aside bind:this={el} class="card" tabindex="-1" aria-label={t('place.label')}>
+  <button type="button" class="x" onclick={fold}>{t('card.close')}</button>
   {#if failed}
-    <p class="msg">The place could not be loaded.</p>
-    <button type="button" class="retry" onclick={() => retry++}>Retry</button>
+    <p class="msg">{t('place.failed')}</p>
+    <button type="button" class="retry" onclick={() => retry++}>{t('card.retry')}</button>
   {:else if !place}
-    <p class="msg">Loading place...</p>
+    <Spinner label={t('place.loading')} />
   {:else}
     <h2>{place.name}</h2>
     <p class="sub">{place.city}, {place.departement.name} ({place.departement.code})</p>
     {#if latest}
       <PlaceRecord place={place.name} matrix={latest.matrix} value={latest.value} unit={latest.unit} date={latest.date} level={latest.level as Level} nearest={place.nearest} {groups} />
-      <p class="pred num">Predicted for this sample: {latest.predicted == null ? 'not available' : concentration(latest.predicted, latest.unit as 'ng/l')}</p>
-      <ol class="tl" aria-label="Samples by level, oldest first">
+      <p class="pred num">{t('place.predicted', { value: latest.predicted == null ? t('place.na') : concentration(latest.predicted, latest.unit as 'ng/l', i18n.lang) })}</p>
+      <ol class="tl" aria-label={t('place.samples')}>
         {#each samples.slice(-60) as s, i (i)}
-          <li style="--c: var(--lvl-{s.level})" title="{s.date}, {s.matrix}: level {s.level}"><span class="sr">{s.date} level {s.level}</span></li>
+          <li style="--c: var(--lvl-{s.level})" title={t('place.tip', { date: s.date, matrix: named(s.matrix), level: s.level })}><span class="sr">{t('place.sr', { date: s.date, level: s.level })}</span></li>
         {/each}
       </ol>
     {:else}
-      <p class="msg">No samples recorded for this place.</p>
+      <p class="msg">{t('place.none')}</p>
     {/if}
   {/if}
 </aside>
 
 <style>
   .card { position: fixed; right: var(--s-4); top: 20rem; z-index: 6; inline-size: 20rem; max-block-size: calc(100dvh - 25rem); overflow-y: auto; padding: var(--s-4); background: var(--land); color: var(--ink); box-shadow: var(--shadow-pop); border-radius: var(--radius); outline: none; }
-  h2 { margin: 0 var(--s-6) 0 0; font: 600 var(--t-lg)/1.15 var(--font-caption); text-transform: uppercase; }
+  h2 { margin: 0 5rem 0 0; font: 600 var(--t-lg)/1.15 var(--font-caption); text-transform: uppercase; }
   .sub { margin: var(--s-1) 0 var(--s-4); color: var(--ink-dim); font-size: var(--t-sm); }
   .pred { margin: var(--s-3) 0; font-size: var(--t-sm); }
   .msg { margin: var(--s-5) 0 var(--s-2); }

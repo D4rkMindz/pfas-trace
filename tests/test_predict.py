@@ -6,7 +6,7 @@ from helpers import fake_features, fake_tokens, train_champion
 from pfas_trace import predict
 from pfas_trace.model import Champion
 from pfas_trace.repository.features import FACILITY_TOKENS_TABLE, FEATURE_TABLE
-from pfas_trace.repository.predictions import PREDICTION_COLUMNS, PredictionRepository
+from pfas_trace.repository.predictions import PREDICTION_COLUMNS, SUBSTANCE_PREDICTION_COLUMNS, PredictionRepository
 from pfas_trace.storage.factory import get_storage
 
 
@@ -47,10 +47,11 @@ def test_watch_skips_when_versions_match_and_failure_keeps_table(env):
     pd.testing.assert_frame_equal(repo.predictions(), before)
 
 
-@pytest.mark.parametrize("family", ["sklearn", "facility_tokens"])
-def test_serving_check(family, env):
+@pytest.mark.parametrize("family, chemicals", [("sklearn", False), ("facility_tokens", False), ("sklearn", True),
+                                               ("source_grid", True)])
+def test_serving_check(family, chemicals, env):
     storage, _, _ = env
-    name, run_id = train_champion(family)
+    name, run_id = train_champion(family, chemicals=chemicals)
     champion = Champion.load(name, "champion")
     assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
 
@@ -61,6 +62,27 @@ def test_serving_check_across_backend_dtypes(env):
     served["date"] = served["date"].dt.tz_localize("UTC")
     storage.write_table(FEATURE_TABLE, served.astype({"lat": "float32", "lon": "float32"}))
     assert predict.serving_check(run_id, storage=storage, champion=Champion.load(name, "champion")) < predict.SERVING_TOLERANCE
+
+
+def test_serving_check_with_two_measurements_of_one_key(env):
+    import mlflow
+    from pfas_trace.model.training import log_test_predictions
+    storage, _, _ = env
+    name, run_id = train_champion("source_grid_context", context_columns=["year", "month", "n_substances", "dataset_name"])
+    champion = Champion.load(name, "champion")
+    keys = ["name", "date", "lat", "lon", "matrix"]
+    logged = pd.read_parquet(mlflow.artifacts.download_artifacts(
+        run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+    test_rows = fake_features().merge(logged[keys], on=keys)
+    # the same station, day and matrix measured again by another programme with another compound count
+    twin = test_rows.iloc[[0]].assign(n_substances=pd.array([99], dtype="Int16"), dataset_name="other")
+    both = pd.concat([test_rows, twin], ignore_index=True)
+    pred = champion.predict(both, fake_tokens())["prediction"].to_numpy()
+    assert abs(pred[0] - pred[-1]) > predict.SERVING_TOLERANCE  # the twin really gets another prediction
+    storage.write_table(FEATURE_TABLE, pd.concat([fake_features(), twin], ignore_index=True))
+    with mlflow.start_run(run_id=run_id):
+        log_test_predictions(both[keys].assign(y_pred=pred))
+    assert predict.serving_check(run_id, storage=storage, champion=champion) < predict.SERVING_TOLERANCE
 
 
 def test_serving_check_of_unregistered_run(env):
@@ -79,3 +101,31 @@ def test_promote_registers_the_run_model_and_moves_the_alias(env):
     version = predict.promote(run_id, name, "champion", storage=storage)
     assert version == "2"
     assert Champion.load(name, "champion").run_id == run_id
+
+
+def test_a_per_chemical_champion_scores_its_label_and_every_chemical_per_key():
+    name, _ = train_champion("source_grid", chemicals=True)
+    champion = Champion.load(name, "champion")
+
+    table, chemicals = predict.score_with_chemicals(fake_features(), fake_tokens(), champion, "v1")
+
+    assert table["present"].notna().all() and table["p_present"].between(0, 1).all()
+    assert list(chemicals.columns) == list(SUBSTANCE_PREDICTION_COLUMNS)
+    per_key = chemicals.astype({"matrix": str}).groupby(["location_id", "matrix", "year"])["substance"].apply(list)
+    assert len(per_key) == len(table) and per_key.map(lambda names: sorted(names) == ["PFOA", "PFOS"]).all()
+    assert (chemicals["features_version"] == "v1").all() and (chemicals["model_version"] == "1").all()
+
+
+def test_a_repeated_version_is_one_category_and_null_without_a_version():
+    assert predict._repeated("1", 3).tolist() == ["1", "1", "1"]
+    assert predict._repeated(None, 2).isna().all()
+
+
+def test_run_once_writes_both_tables_and_an_empty_chemical_table_for_a_champion_of_the_sum(env):
+    storage, repo, (name, _) = env
+
+    predict.run_once(storage, repo, Champion.load(name, "champion"))
+
+    assert repo.predictions()["present"].isna().all()
+    chemicals = repo.substance_predictions()
+    assert chemicals.empty and list(chemicals.columns) == list(SUBSTANCE_PREDICTION_COLUMNS)

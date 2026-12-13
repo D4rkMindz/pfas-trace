@@ -25,10 +25,15 @@ map in the [PFAS Data Hub](https://pdh.cnrs.fr/) (PDH) project. The creation of 
 
 This data source can be retrieved and used for scientific purposes.
 
+The [datasheet](docs/datasheet.md) documents the dataset.
+The [AI canvas](docs/ai-canvas.md) documents the project plan.
+
 # Setup
 
 First, copy ``/.env.template`` to ``/.env``
 Then adjust the values in it according to the documentation inside
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) (`uv sync`). The pip alternative is `pip install -r requirements.txt`.
 
 # Infrastructure
 The infrastructure is managed using docker compose. Spin it up for the first time using [make](https://www.gnu.org/software/make/):
@@ -87,24 +92,26 @@ the notebooks in `notebooks/preprocessing/` in order of their prefix.
 ## Feature data
 
 The features are extracted by the 26H.DENG pipeline (package `pfas_import`) only; this project has no
-transform of its own. DENG produces two tables, described in its `docs/feature-parity.md`:
+transform of its own. DENG produces three tables, described in its `docs/feature-parity.md`:
 
 - `pfas_features`: one row per measurement, with the distance and band counts per source group, `year` and
-  `location_id`
+  `location_id`, plus the lab protocol (`sample_id`, `month`, `n_substances`, `dataset_name`) as metadata
+- `pfas_substances`: one row per sample and chemical its lab analysed (`sample_id`, `substance`, `value`,
+  `detected`), the per-chemical targets
 - `pfas_facility_tokens`: the 32 nearest facilities within 100 km of every measurement location (one row per
   `location_id` and `rank`), the input of `FacilityTransformer`
 
-Training and evaluation code reads them through `FeatureRepository` and `FacilityTokenRepository`, from one of
-two backends:
+Training and evaluation code reads them through `FeatureRepository`, `SubstanceRepository` and
+`FacilityTokenRepository`, from one of two backends:
 
-- `parquet` (default): `data/features.parquet` and `data/facility_tokens.parquet`, the DENG import files copied
-  by `make features`
+- `parquet` (default): `data/features.parquet`, `data/substances.parquet` and `data/facility_tokens.parquet`, the
+  DENG import files copied by `make features`
 - `bigquery`: the tables in dataset `pfas_import` of the GCP project `pfas-trace`, published by
   `pfas_import load` (DENG with `TARGET=cloud`)
 
 `make features` runs `pfas_import extract` and `pfas_import transform` in the DENG checkout (`DENG_DIR`, default
-`../../ai/26H.DENG`) with the local object store and copies the import files (features, facility tokens,
-facilities) to `data/`. DENG keeps its ingestion state in PostgreSQL, so `make features` first starts DENG's
+`../../ai/26H.DENG`) with the local object store and copies the import files (features, substances,
+facility tokens, facilities) to `data/`. DENG keeps its ingestion state in PostgreSQL, so `make features` first starts DENG's
 `pi-postgres` container:
 
 ```bash
@@ -138,20 +145,64 @@ use the same station split (test: 20% of the stations, seed 42), with metrics on
 
 | Notebook | Iteration | Runs |
 |---|---|---|
-| `01_Baseline.ipynb` | 0 | `dummy-mean`, `hist-gradient-boosting`, `hist-gradient-boosting+matrix` |
-| `02_CNN.ipynb` | 1 | `simple-1d-cnn` (`Simple1DCNN`: the 80 features as one 1D sequence) |
-| `03_OptimizedCNN.ipynb` | 2 | `optimized-cnn` (`OptimizedCNN`: source-grid CNN shaped by the data review in the notebook), `optimized-cnn+year` |
-| `04_SourceTransformer.ipynb` | 3 | `source-transformer` (`SourceTransformer`: self-attention over the 20 source-group tokens) |
-| `05_FacilityTransformer.ipynb` | 4 | `facility-transformer` (`FacilityTransformer`: self-attention over the 32 nearest facilities) |
+| `01_Baseline.ipynb` | 0 | `dummy-per-chemical`, `hist-gradient-boosting+matrix+year` (the sum directly, reference), `hist-gradient-boosting-per-chemical` |
+| `02_CNN.ipynb` | 1 | `simple-cnn-per-chemical` (`Simple1DCNN`: the 140 features as one 1D sequence) |
+| `03_OptimizedCNN.ipynb` | 2 | `optimized-cnn-per-chemical` (`OptimizedCNN`: source-grid CNN shaped by the data review in the notebook) |
+| `04_SourceTransformer.ipynb` | 3 | `source-transformer-per-chemical` (`SourceTransformer`: self-attention over the 20 source-group tokens) |
+| `05_FacilityTransformer.ipynb` | 4 | `facility-transformer-per-chemical` (`FacilityTransformer`: self-attention over the 32 nearest facilities) |
+| `06_OptimizedSourceTransformer.ipynb` | 5 | `optimized-source-transformer-per-chemical` (`OptimizedSourceTransformer`: source tokens with a year encoding and token dropout, refit on all training stations) |
 
-`01_Baseline.ipynb` also has the runs `hist-gradient-boosting+year` and `hist-gradient-boosting+matrix+year`, so the
-effect of `year` can be compared across model families.
+Since benchmark v6 every model predicts each chemical of `pfas_substances` on its own; the list of chemicals is read
+from the data at every run. Per chemical a model predicts the chance that a lab analyses it at a place (its expected
+panel), the chance that it is detected if analysed, and its level if detected. `pfas_sum` sums whatever the lab
+analysed, so the served value is the sum over the expected panel: what a typical lab at that place would measure.
+A green label (no PFAS detected) comes from a decision layer on these outputs, fit on validation, with a threshold
+at which both the green and the PFAS samples are labelled right at least 80% of the time. A prediction needs only
+the distances to the sources, the matrix and the year; the lab protocol (programme, panel, month) shapes only the
+training, as the mask and target of the panel. Samples whose panel is unknown (`n_substances` missing) train no
+chemical but count in the test of the served sum.
+
+The benchmark (`notebooks/benchmark/01_Benchmark.ipynb`) chooses the champion: the lowest test RMSE of the served
+sum among the models whose green label reaches 80/80 on validation and test. The reference, which predicts the sum
+directly, is never a candidate.
 
 The models, preprocessing and the shared training loop live in `src/pfas_trace/model/`. The training loop
 (`fit_and_log`) logs per epoch the train/validation losses, validation RMSE/MAE/R² overall and per sample matrix,
 learning rate, gradient norm and timings, plus system metrics, diagnostic plots, the epoch history
 (`history/epochs.csv`), the test predictions (`evaluation/test_predictions.parquet`), the preprocessing objects
-and the model. The device is picked automatically (CUDA, Apple MPS, CPU).
+and the model. A per-chemical model adds its green decision (`decision/green.joblib`), the test table per chemical
+(`evaluation/test_per_chemical.csv`) and the metrics `own_panel_rmse`, `green_ok`, `pfas_ok` and `label_ok`. The
+device is picked automatically (CUDA, Apple MPS, CPU).
+
+### Results (benchmark v6)
+
+Test set: the 20% of the stations no model saw in training. Errors are on the `log1p(pfas_sum)` scale; "green"
+and "PFAS" are the share of test samples without and with detected PFAS that the green label gets right.
+
+| Model | RMSE (served sum) | RMSE (own panel) | MAE | R² | Green | PFAS | 80/80 |
+|---|---|---|---|---|---|---|---|
+| `dummy-per-chemical` | 1.941 | 1.591 | 1.726 | −0.195 | 66.8% | 81.0% | no |
+| `hist-gradient-boosting+matrix+year` (reference, sum directly) | 1.374 | – | 0.849 | 0.401 | 75.5% | 84.4% | no |
+| **`hist-gradient-boosting-per-chemical`** (champion) | **1.460** | **1.252** | **0.925** | **0.324** | **81.0%** | **81.1%** | **yes** |
+| `simple-cnn-per-chemical` | 1.542 | 1.304 | 0.942 | 0.246 | 75.8% | 80.7% | no |
+| `optimized-cnn-per-chemical` | 1.532 | 1.282 | 0.986 | 0.256 | 77.3% | 80.5% | no |
+| `source-transformer-per-chemical` | 1.524 | 1.287 | 0.986 | 0.263 | 77.6% | 77.1% | no |
+| `facility-transformer-per-chemical` | 1.561 | 1.309 | 1.006 | 0.228 | 74.8% | 79.0% | no |
+| `optimized-source-transformer-per-chemical` | 1.449 | 1.140 | 0.842 | 0.334 | 77.6% | 80.9% | no |
+
+Only the per-chemical boosting model labels both groups right at least 80% of the time, on validation and on
+test, so the benchmark made it the champion (`pfas-trace` version 4). The optimized source transformer has the
+lower error but misses the green rate. The reference predicts the sum directly and is never a candidate. All runs
+are on the MLflow experiment `pfas-trace` (public at [mlflow.darker.dev](https://mlflow.darker.dev)).
+
+![Benchmark v6: test metrics per model](docs/results/benchmark-v6-metrics.png)
+
+### Human in the loop
+
+The site informs; it decides nothing about people. Measured values come first: the map colours places by their
+lab measurement unless the visitor switches to predictions. The inspector shows the lab samples next to the
+prediction, and every what-if prediction shows its 80% interval, the model version and a link that opens a
+prefilled GitHub issue to report it as wrong; reports land in the issue tracker for review. The method page of the site (`/method`) explains the validation, the limits and the EU AI Act risk class.
 
 ### Running on the JupyterHub (note.darker.dev)
 
@@ -199,10 +250,10 @@ Later, `make dev` starts only the API and the UI. The steps one by one, terminal
 
 ```bash
 export FEATURE_STORAGE=parquet  # local tables in data/; with bigquery, make predict overwrites the shared pfas_predictions
-make features DENG_DIR=../../ai/26H.DENG-pfas-ui  # starts DENG's PostgreSQL, writes data/features, facility_tokens, facilities.parquet
+make features DENG_DIR=../../ai/26H.DENG-pfas-ui  # starts DENG's PostgreSQL, writes data/features, substances, facility_tokens, facilities.parquet
 make geo                        # map geometry, glyphs and basemap sprite
 make tiles                      # France basemap into appdata/tiles (2.4 GB)
-make predict                    # scores every site with pfas-trace@champion into data/predictions.parquet
+make predict                    # scores every site with pfas-trace@champion into data/predictions.parquet (+ substance_predictions.parquet)
 make api                        # API on http://localhost:8000, keep it running
 ```
 
@@ -217,7 +268,11 @@ The API answers `/api/health` with `starting` while it builds its snapshot (a fe
 
 `make predict` and `make api` use the MLflow model `pfas-trace` with alias `champion`. To promote another run, use
 `make champion RUN=<run_id>`. It runs `pfas-trace serving-check` first and registers and aliases the run only if
-the check passes. Version 1 is the `optimized-cnn` run `6bf85c9e1460444ca4ede7f6e53c8a15`.
+the check passes. Version 4, the current champion, is the `hist-gradient-boosting-per-chemical` run `edc966f6e2804475a9db74223f0ff884`.
+
+A per-chemical champion also writes its green label (`p_present`, `present`) into `pfas_predictions`, and one row
+per place and chemical (`p_detected`, `p_analysed`, `value`) into `pfas_substance_predictions`. A champion of the
+sum writes an empty `pfas_substance_predictions`.
 
 ### Stack
 

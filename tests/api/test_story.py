@@ -32,13 +32,14 @@ def snap(near=(2, 30), far=(60, 70), loc1_2021_zero=False):
         facility_table=pd.DataFrame({"facility_id": [0, 1, 2, 3], "lon": [2.0, 2.0, 5.0, 5.0], "lat": [46.01] * 4,
                                      "name": ["P", "U", "A", "B"], "city": ["C"] * 4}),
         source_groups=[{"code": 0, "label": "Production facilities"}, {"code": 1, "label": "Known users"},
-                       {"code": 2, "label": "Airport"}])
+                       {"code": 2, "label": "Airport"}],
+        champion=SimpleNamespace(model=SimpleNamespace(chemicals=("PFOA", "PFOS", "TFA"))))
 
 
 TEST = pd.DataFrame({
     "matrix": ["Surface water", "Surface water", "Sediment", "Sediment"],
     "y_true": np.log1p([0, 50, 5, 5]), "y_pred": np.log1p([0, 150, 5, 15])})
-EVAL = ({"r2": 0.5, "rmse": 1.0}, TEST)
+EVAL = ({"r2": 0.5, "rmse": 1.0, "green_ok": 0.82, "pfas_ok": 0.81}, TEST)
 
 
 def test_levels():
@@ -97,7 +98,24 @@ def test_hotspot(monkeypatch):
 
 def test_model():
     assert build_story(snap(), EVAL)["model"] == {
-        "r2": 0.5, "rmse": 1.0, "typical_factor": pytest.approx(np.e), "level_mismatch_share": 0.5}
+        "r2": 0.5, "rmse": 1.0, "typical_factor": pytest.approx(np.e), "level_mismatch_share": 0.5,
+        "chemicals": 3, "green_ok": 0.82, "pfas_ok": 0.81}
+
+
+def test_model_of_the_sum_has_no_chemicals():
+    s = snap()
+    s.champion.model = SimpleNamespace()
+    m = build_story(s, ({"r2": 0.5, "rmse": 1.0}, TEST))["model"]
+    assert (m["chemicals"], m["green_ok"], m["pfas_ok"]) == (None, None, None)
+
+
+def test_protocol():
+    s = snap()
+    assert build_story(s, EVAL)["protocol"] is None  # a feature table without the protocol columns
+    s.features["dataset_name"] = np.where(s.features["location_id"] == 0, "Naiades", "ADES")
+    s.features["n_substances"] = pd.array([20] * 10 + [None] * 4 + [3, 3, 60, 60, 60, 60], dtype="Int64")
+    assert build_story(s, EVAL)["protocol"] == {"programmes": 2, "known_share": 0.8, "substances_min": 3,
+                                                "substances_median": 20, "substances_max": 60}
 
 
 def test_departements_including_empty():

@@ -1,4 +1,6 @@
-"""Model predictions (`pfas_predictions`), written by the predictor and read by the API."""
+"""Model predictions, written by the predictor and read by the API: `pfas_predictions` (one row per location, matrix
+and year) and, for a per-chemical champion, `pfas_substance_predictions` (one row per location, matrix, year and
+chemical)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -8,9 +10,15 @@ import pandas as pd
 from pfas_trace.storage.base import MissingColumns, TableStorage
 
 PREDICTION_TABLE = "pfas_predictions"
+# `p_present` and `present` (the green label) are null for a champion without one.
 PREDICTION_COLUMNS = (
     "location_id", "matrix", "year", "prediction", "value", "low", "high",
-    "p_nonzero", "model_version", "features_version",
+    "p_nonzero", "p_present", "present", "model_version", "features_version",
+)
+SUBSTANCE_PREDICTION_TABLE = "pfas_substance_predictions"
+SUBSTANCE_PREDICTION_COLUMNS = (
+    "location_id", "matrix", "year", "substance", "p_detected", "p_analysed", "value", "model_version",
+    "features_version",
 )
 
 
@@ -35,7 +43,18 @@ class PredictionRepository:
 
     def write(self, df: pd.DataFrame) -> None:
         """Replace the table with `df`. Raises MissingColumns when a column of §5.1 is absent."""
-        missing = set(PREDICTION_COLUMNS) - set(df.columns)
+        self._write(PREDICTION_TABLE, PREDICTION_COLUMNS, df)
+
+    def substance_predictions(self) -> pd.DataFrame:
+        """All per-chemical predictions. Raises TableNotFound before the first write."""
+        return self._storage.read_table(SUBSTANCE_PREDICTION_TABLE)
+
+    def write_substances(self, df: pd.DataFrame) -> None:
+        """Replace the per-chemical table with `df` (empty for a champion of the sum)."""
+        self._write(SUBSTANCE_PREDICTION_TABLE, SUBSTANCE_PREDICTION_COLUMNS, df)
+
+    def _write(self, table: str, columns: tuple[str, ...], df: pd.DataFrame) -> None:
+        missing = set(columns) - set(df.columns)
         if missing:
-            raise MissingColumns(PREDICTION_TABLE, list(missing))
-        self._storage.write_table(PREDICTION_TABLE, df[list(PREDICTION_COLUMNS)])
+            raise MissingColumns(table, list(missing))
+        self._storage.write_table(table, df[list(columns)])

@@ -2,6 +2,9 @@
 
 The training notebooks build inputs in notebook code; `Champion.build_inputs` repeats those recipes
 (same column order) per family, detected from the preprocessing artifacts of the model's run.
+
+A per-chemical champion also serves its green label (`decision/green.joblib` of its run) and each chemical
+(`chemical_predictions`).
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ BATCH_SIZE = 8192
 _FAMILIES = {
     frozenset(): "sklearn",
     frozenset({"features"}): "simple_cnn",
+    frozenset({"features", "context"}): "simple_cnn",
     frozenset({"source_grid", "matrix_encoder"}): "source_grid",
     frozenset({"source_grid", "matrix_encoder", "context"}): "source_grid_context",
     frozenset({"facility_tokens", "matrix_encoder", "context"}): "facility_tokens",
@@ -56,6 +60,7 @@ class Champion:
     residuals: pd.DataFrame = field(repr=False)  # columns: matrix, residual
     uri: str = ""  # models:/name/version, or models:/<logged model id> for a run that is not registered
     input_names: list[str] = field(default_factory=list, repr=False)  # sklearn: its signature's columns, read once
+    decision: object | None = field(default=None, repr=False)  # the GreenDecision of a per-chemical model
 
     @classmethod
     def load(cls, name: str, alias: str, client: MlflowClient | None = None) -> Champion:
@@ -85,6 +90,10 @@ class Champion:
             local = mlflow.artifacts.download_artifacts(
                 run_id=run_id, artifact_path="evaluation/test_predictions.parquet", dst_path=tmp)
             predictions = pd.read_parquet(local)
+            decision = None
+            if any(info.path == "decision/green.joblib" for info in client.list_artifacts(run_id, "decision")):
+                decision = joblib.load(mlflow.artifacts.download_artifacts(
+                    run_id=run_id, artifact_path="decision/green.joblib", dst_path=tmp))
         residuals = predictions[["matrix", "residual"]].astype({"matrix": str})
 
         family = _FAMILIES.get(frozenset(preprocessors))
@@ -96,7 +105,8 @@ class Champion:
             model = mlflow.pytorch.load_model(uri, map_location="cpu")
         else:
             model = mlflow.sklearn.load_model(uri)
-        champion = cls(name, alias, version, run_id, run.info.run_name, family, model, preprocessors, residuals, uri)
+        champion = cls(name, alias, version, run_id, run.info.run_name, family, model, preprocessors, residuals, uri,
+                       decision=decision)
         if family == "sklearn":
             champion.input_names = champion._input_names()
         return champion
@@ -107,6 +117,11 @@ class Champion:
             raise UnsupportedChampion("model logged without a signature: its input columns are unknown")
         return [i.name for i in signature.inputs.inputs]
 
+    def _context(self, frame: pd.DataFrame) -> np.ndarray:
+        """Context columns the preprocessor was fitted on (champions before V5: `year` only)."""
+        context = self.preprocessors["context"]
+        return context.transform(frame[list(context.feature_names_in_)])
+
     def build_inputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> np.ndarray | pd.DataFrame:
         """Model inputs of `frame` in the column order of the training notebook of this family (float32, sklearn: columns)."""
         p = self.preprocessors
@@ -114,7 +129,10 @@ class Champion:
             # A DataFrame, not float32: HistGradientBoosting encodes a `matrix` input itself, by value.
             return frame[self.input_names]
         if self.family == "simple_cnn":
-            return p["features"].transform(frame[feature_columns(frame)]).astype(np.float32)
+            parts = [p["features"].transform(frame[feature_columns(frame)])]
+            if "context" in p:
+                parts.append(self._context(frame))
+            return np.column_stack(parts).astype(np.float32)
 
         _, grid = preprocessing.source_grid_columns(feature_columns(frame))
         if self.family == "facility_tokens":
@@ -123,21 +141,30 @@ class Champion:
             parts = [p["source_grid"].transform(frame[grid])]
         parts.append(p["matrix_encoder"].transform(frame["matrix"]))
         if "context" in p:
-            parts.append(p["context"].transform(frame[["year"]].astype("float64")))
+            parts.append(self._context(frame))
         return np.column_stack(parts).astype(np.float32)
 
-    def predict(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> pd.DataFrame:
+    def outputs(self, frame: pd.DataFrame, tokens: pd.DataFrame) -> dict[str, np.ndarray]:
+        """The model's outputs for the rows of `frame`: at least `prediction`; a per-chemical model adds its chemicals."""
         X = self.build_inputs(frame, tokens)
         if self.family == "sklearn":
-            outputs = {"prediction": np.asarray(self.model.predict(X), dtype=np.float64)}
-        elif hasattr(self.model, "outputs"):
-            outputs = analysis.model_outputs(self.model, X, BATCH_SIZE)
-        else:
-            # shortcut: MLflow logs torch models as torch.export graphs by default (forward only, no p_nonzero or
-            # attention); log them with serialization_format="pickle" in training._log_model to get both.
-            with torch.no_grad():
-                parts = [self.model(torch.from_numpy(X[i:i + BATCH_SIZE])).numpy() for i in range(0, len(X), BATCH_SIZE)]
-            outputs = {"prediction": np.concatenate(parts)}
+            if hasattr(self.model, "outputs"):  # PerChemicalHGB
+                return self.model.outputs(X)
+            return {"prediction": np.asarray(self.model.predict(X), dtype=np.float64)}
+        if hasattr(self.model, "outputs"):
+            return analysis.model_outputs(self.model, X, BATCH_SIZE)
+        # shortcut: MLflow logs torch models as torch.export graphs by default (forward only, no p_nonzero or
+        # attention); log them with serialization_format="pickle" in training._log_model to get both.
+        with torch.no_grad():
+            parts = [self.model(torch.from_numpy(X[i:i + BATCH_SIZE])).numpy() for i in range(0, len(X), BATCH_SIZE)]
+        return {"prediction": np.concatenate(parts)}
+
+    def predict(
+        self, frame: pd.DataFrame, tokens: pd.DataFrame, outputs: dict[str, np.ndarray] | None = None
+    ) -> pd.DataFrame:
+        """Per row of `frame`: the prediction (log1p), its value with an interval, `p_nonzero`, and with a green
+        decision `p_present` and `present`. `outputs` (of `outputs`) saves computing them again."""
+        outputs = self.outputs(frame, tokens) if outputs is None else outputs
         prediction = outputs["prediction"]
 
         low_q, high_q = self._quantiles(frame["matrix"].astype(str).to_numpy())
@@ -148,9 +175,29 @@ class Champion:
             "high": np.expm1(prediction - low_q).clip(min=0),
             "p_nonzero": outputs.get("p_nonzero", np.full(len(frame), np.nan)),
         }, index=frame.index)
-        if "cls_attention" in outputs:
+        # api/app.py reads attention as shares of the facility slots; a source transformer attends over source groups.
+        if self.family == "facility_tokens" and "cls_attention" in outputs:
             out["attention"] = list(outputs["cls_attention"].astype(float).tolist())
+        if self.decision is not None:
+            score = self.decision.score(
+                outputs, frame["matrix"].astype(str).to_numpy(), frame["year"].to_numpy(dtype=float))
+            out["p_present"] = score
+            out["present"] = score >= self.decision.threshold
         return out
+
+    def chemical_predictions(self, outputs: dict[str, np.ndarray]) -> pd.DataFrame | None:
+        """One row per scored row (`row`, its position) and chemical (`substance`): `p_detected` (if a lab analyses
+        it), `p_analysed` (that a lab there does) and `value` (if detected). None for a model of the sum."""
+        if "p_chemical" not in outputs:
+            return None
+        n_rows, n_chemicals = outputs["p_chemical"].shape
+        return pd.DataFrame({
+            "row": np.repeat(np.arange(n_rows), n_chemicals),
+            "substance": pd.Categorical.from_codes(np.tile(np.arange(n_chemicals), n_rows), list(self.model.chemicals)),
+            "p_detected": outputs["p_chemical"].astype(np.float32).ravel(),
+            "p_analysed": outputs["panel_chemical"].astype(np.float32).ravel(),
+            "value": np.expm1(outputs["level_chemical"].clip(min=0)).astype(np.float32).ravel(),
+        })
 
     def _quantiles(self, matrices: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(q10, q90) of the test residuals per row; the matrix's own residuals when it has enough rows."""

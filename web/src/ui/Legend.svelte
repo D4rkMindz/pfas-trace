@@ -1,43 +1,40 @@
 <script lang="ts">
-  import { LEVEL_LABELS, type Level, type UnitGroup } from '../lib/levels';
+  import { t, type Key } from '../lib/i18n.svelte';
+  import type { Level, UnitGroup } from '../lib/levels';
   import { facilityIconSvg } from '../map/layers';
 
   let { cutoffs, unit = 'ng/l', group = 'water', sites = false }: { cutoffs: [number, number]; unit?: string; group?: UnitGroup; sites?: boolean } = $props();
   let open = $state(false);
   const [a, b] = $derived(cutoffs);
-  const ranges: Record<Level, string> = $derived({ 1: 'not measurable', 2: `< ${a}`, 3: `${a} to ${b}`, 4: `> ${b}` });
+  const ranges: Record<Level, string> = $derived({ 1: t('legend.notMeasurable'), 2: `< ${a}`, 3: t('legend.range', { a, b }), 4: `> ${b}` });
   const levels: Level[] = [1, 2, 3, 4];
-  const classes = ['Producer', 'Known user', 'Likely user'];
+  const classes = [0, 1, 2] as const;
 </script>
 
-<aside class="legend" aria-label="Legend">
+<aside class="legend" aria-label={t('legend.label')}>
   <ol>
     {#each levels as l (l)}
       <li style="--c: var(--lvl-{l})">
         <span class="sw num" aria-hidden="true">{l}</span>
-        <span class="txt"><b>{LEVEL_LABELS[l]}</b><span class="num">{ranges[l]}</span></span>
+        <span class="txt"><b>{t(`level.${l}` as Key)}</b><span class="num">{ranges[l]}</span></span>
       </li>
     {/each}
     <li class="none">
       <span class="sw" aria-hidden="true"></span>
-      <span class="txt"><b>No data</b></span>
+      <span class="txt"><b>{t('legend.noData')}</b></span>
     </li>
   </ol>
   {#if sites}
-    <ul class="sites" aria-label="Sites">
-      {#each classes as label, i (label)}<li><span class="ico">{@html facilityIconSvg(i)}</span>{label}</li>{/each}
+    <ul class="sites" aria-label={t('legend.sites')}>
+      {#each classes as i (i)}<li><span class="ico">{@html facilityIconSvg(i)}</span>{t(`legend.site.${i}` as Key)}</li>{/each}
     </ul>
   {/if}
   <div class="foot">
-    <span>{unit}{group === 'solid' ? ', quartiles of detected values' : ''}</span>
-    <button type="button" aria-expanded={open} aria-controls="legend-note" aria-label="About these levels" onclick={() => (open = !open)}>i</button>
+    <span>{unit}{group === 'solid' ? t('legend.quartiles') : ''}</span>
+    <button type="button" aria-expanded={open} aria-controls="legend-note" aria-label={t('legend.about')} onclick={() => (open = !open)}>i</button>
   </div>
   {#if open}
-    <p id="legend-note" class="note">
-      Levels 3 and 4 start at the EU drinking-water limits: 100 ng/l for the sum of 20 PFAS and 500 ng/l for total PFAS
-      (Directive (EU) 2020/2184, in force from 12 January 2026). A lab's PFAS sum can include other compounds. This map
-      gives no official health advice. Sources: Forever Pollution Project, CNRS PFAS Data Hub.
-    </p>
+    <p id="legend-note" class="note">{t('legend.note')}</p>
   {/if}
 </aside>
 
@@ -58,7 +55,8 @@
   button:hover, button[aria-expanded='true'] { background: var(--slate); color: var(--on-slate); }
   .note { margin: var(--s-2) 0 0; line-height: 1.5; color: var(--ink); max-inline-size: 36ch; }
   @media (max-width: 40rem) {
-    .legend { inline-size: auto; padding: var(--s-2); top: var(--s-2); right: var(--s-2); }
+    /* below the Back and Controls buttons (App.svelte .back, Controls.svelte .open), which it covered */
+    .legend { inline-size: auto; padding: var(--s-2); top: 6.75rem; right: var(--s-2); }
     ol { grid-template-columns: auto auto; column-gap: var(--s-3); }
     .sw { inline-size: 1.125rem; block-size: 1.125rem; font-size: var(--t-xs); }
     .none { display: none; }

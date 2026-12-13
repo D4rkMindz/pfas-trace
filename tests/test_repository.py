@@ -12,9 +12,12 @@ from pfas_trace.repository.features import (
     FACILITY_TOKENS_TABLE,
     FEATURE_TABLE,
     METADATA_COLUMNS,
+    SUBSTANCE_COLUMNS,
+    SUBSTANCES_TABLE,
     TOKEN_COLUMNS,
     FacilityTokenRepository,
     FeatureRepository,
+    SubstanceRepository,
 )
 from pfas_trace.storage.base import TableNotFound, TableStorage
 from pfas_trace.storage.parquet import ParquetStorage
@@ -62,7 +65,11 @@ def _features(with_year: bool = True) -> pd.DataFrame:
         "unit": ["ng/l"] * n,
         "type": ["t"] * n,
         "sector": ["x"] * n,
+        "dataset_name": ["france_ades"] * n,
+        "n_substances": [20, 20, None, 31],
+        "month": [1, 4, 7, 10],
         "location_id": [0, 1, 2, 3],
+        "sample_id": [10, 11, 12, 13],
         "pfas_sum": [0.0, 1.0, 2.0, 0.0],
     })
     # Grid columns in a shuffled order: source_grid_columns must reorder them source-major.
@@ -88,6 +95,7 @@ def _tokens() -> pd.DataFrame:
 
 def test_column_constants():
     assert CONTEXT_COLUMNS == ("year",)
+    assert {"month", "n_substances", "dataset_name", "sample_id"} <= set(METADATA_COLUMNS)
     assert {"location_id", "publication_date"} <= set(METADATA_COLUMNS)
 
 
@@ -117,6 +125,12 @@ def test_feature_columns_exclude_target_metadata_and_context(with_year):
 def test_context_columns_lists_only_present_context_columns(with_year, expected):
     repository = FeatureRepository(MemoryStorage({FEATURE_TABLE: _features(with_year)}))
     assert repository.context_columns() == expected
+
+
+def test_context_columns_of_a_table_published_before_the_new_columns_is_only_year():
+    old = _features().drop(columns=["month", "n_substances", "dataset_name"])
+    repository = FeatureRepository(MemoryStorage({FEATURE_TABLE: old}))
+    assert repository.context_columns() == ["year"]
 
 
 def test_source_grid_columns_works_on_feature_columns_of_a_table_with_year_and_location_id():
@@ -167,3 +181,34 @@ def test_parquet_feature_repository_columns(parquet_storage):
 
 def test_parquet_facility_tokens_are_sorted(parquet_storage):
     _assert_sorted_tokens(FacilityTokenRepository(parquet_storage).tokens())
+
+
+def test_features_break_ties_by_sample_id():
+    # Two samples share date, station, coordinates, matrix and value: sample_id orders them on every backend.
+    twins = _features().iloc[[1, 1]].assign(sample_id=[21, 20])
+    repository = FeatureRepository(MemoryStorage({FEATURE_TABLE: twins}))
+    assert list(repository.features()["sample_id"]) == [20, 21]
+
+
+# --- SubstanceRepository ----------------------------------------------------------------------------
+
+def _substances() -> pd.DataFrame:
+    return pd.DataFrame({
+        "publication_date": ["2026-12-11"] * 3,
+        "sample_id": [11, 10, 10],
+        "substance": ["PFOS", "PFOS", "PFOA"],
+        "value": np.array([0.0, 12.0, 0.0], dtype="float32"),
+        "detected": [False, True, False],
+    })
+
+
+def test_substances_are_sorted_by_sample_and_substance_and_read_only_their_columns():
+    substances = SubstanceRepository(MemoryStorage({SUBSTANCES_TABLE: _substances()})).substances()
+    assert list(substances.columns) == list(SUBSTANCE_COLUMNS)
+    assert list(zip(substances["sample_id"], substances["substance"])) == [(10, "PFOA"), (10, "PFOS"), (11, "PFOS")]
+    assert list(substances.index) == [0, 1, 2]
+
+
+def test_substances_of_a_missing_table_raise():
+    with pytest.raises(TableNotFound):
+        SubstanceRepository(MemoryStorage({})).substances()

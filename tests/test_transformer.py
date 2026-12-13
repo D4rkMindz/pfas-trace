@@ -1,9 +1,10 @@
 """Tests for SourceTransformer and FacilityTransformer: shapes, attention, masking, gradients."""
 import pytest
 import torch
+import torch.nn as nn
 
 from pfas_trace.model.preprocessing import TOKEN_WIDTH
-from pfas_trace.model.transformer import FacilityTransformer, SourceTransformer
+from pfas_trace.model.transformer import FacilityTransformer, OptimizedSourceTransformer, SourceTransformer
 
 N_SOURCES = 5
 N_MATRICES = 3
@@ -54,6 +55,15 @@ def _facility_model(**kwargs) -> FacilityTransformer:
     return FacilityTransformer(N_MATRICES, N_INDICES, PAD_INDICES, k=K, **{**SMALL, **kwargs})
 
 
+TINY = dict(d_model=8, n_heads=2, n_layers=1, ffn_dim=16, hidden_units=(8,))
+
+
+def _optimized_model(**kwargs) -> OptimizedSourceTransformer:
+    return OptimizedSourceTransformer(
+        N_SOURCES, N_MATRICES, year_edges=[0.0, 1.0, 2.0, 3.0], **{**TINY, **kwargs}
+    )
+
+
 # --- SourceTransformer ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("n_context", [1, 0])
@@ -90,6 +100,55 @@ def test_source_transformer_context_column_changes_the_prediction():
     shifted[:, -1] += 3.0
     with torch.no_grad():
         assert not torch.allclose(model(x), model(shifted))
+
+
+# --- OptimizedSourceTransformer ---------------------------------------------------------------------
+
+def test_optimized_source_transformer_output_shapes():
+    model = _optimized_model().eval()
+    with torch.no_grad():
+        out = model.outputs(_source_inputs(6))
+    assert out["prediction"].shape == (6,)
+    assert out["cls_attention"].shape == (6, N_SOURCES)
+
+
+def test_optimized_source_transformer_with_more_context_columns():
+    model = _optimized_model(n_context=4).eval()
+    with torch.no_grad():
+        out = model.outputs(_source_inputs(6, 4))
+    assert out["prediction"].shape == (6,)
+    assert model.context_projection.in_features == 3 + 3  # 3 year bins + 3 pass-through columns
+
+
+def test_optimized_source_transformer_rejects_no_context():
+    with pytest.raises(ValueError):
+        _optimized_model(n_context=0)
+
+
+def test_optimized_source_transformer_year_encoding():
+    model = _optimized_model()
+    model.context_projection = nn.Identity()
+    years = torch.tensor([[1.5], [-1.0], [4.0]])
+    expected = torch.tensor([[1.0, 0.5, 0.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 2.0]])
+    torch.testing.assert_close(model.context_token(years), expected)
+
+
+def test_optimized_source_transformer_token_dropout_only_in_training():
+    x = _source_inputs(8)
+    model = _optimized_model(token_dropout=0.5, dropout=0.0).eval()
+    with torch.no_grad():
+        torch.testing.assert_close(model(x), model(x))
+        model.train()
+        assert not torch.allclose(model(x), model(x))
+
+
+def test_optimized_source_transformer_loss_adds_the_prediction_mse():
+    model = _optimized_model(prediction_loss_weight=0.7).eval()
+    target = torch.rand(6) * 3
+    target[:2] = 0.0
+    terms = model.loss_terms(model.outputs(_source_inputs(6)), target)
+    expected = terms["bce"] + terms["level_mse"] + 0.7 * terms["mse"]
+    torch.testing.assert_close(terms["loss"], expected)
 
 
 # --- FacilityTransformer ----------------------------------------------------------------------------
@@ -231,3 +290,21 @@ def test_transformer_eval_is_deterministic(make_model, make_inputs):
         first, second = model.outputs(x), model.outputs(x)
     for key in (*OUTPUT_KEYS, "cls_attention"):
         torch.testing.assert_close(first[key], second[key], msg=key)
+
+
+@pytest.mark.parametrize(("make_model", "make_inputs"), [
+    pytest.param(lambda: _optimized_model(chemicals=("A", "B", "C")), lambda: _source_inputs(6), id="optimized_source"),
+    pytest.param(lambda: _facility_model(chemicals=("A", "B", "C")), lambda: _facility_inputs([4, 2, 0, 1, 3, 4]), id="facility"),
+])
+def test_transformer_with_per_chemical_heads_trains_on_the_analysed_chemicals(make_model, make_inputs):
+    model = make_model().train()
+    values = torch.tensor([[0.0, 1.5, float("nan")]] * 6)
+    target = torch.cat([torch.log1p(torch.expm1(torch.nan_to_num(values)).sum(dim=1))[:, None], values], dim=1)
+
+    out = model.outputs(make_inputs())
+    model.loss_terms(out, target)["loss"].backward()
+
+    assert out["p_chemical"].shape == (6, 3) and out["prediction"].shape == (6,)
+    assert out["cls_attention"].shape[0] == 6
+    assert model.level_head.weight.grad[1].abs().sum() > 0
+    assert model.level_head.weight.grad[2].abs().sum() == 0

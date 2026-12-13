@@ -1,6 +1,6 @@
-"""Transformer hurdle regressors for `log1p(pfas_sum)` (iterations 3 and 4).
+"""Transformer hurdle regressors for `log1p(pfas_sum)` (iterations 3 to 5).
 
-Both models share `HurdleTransformer`: a sequence of tokens goes through pre-norm self-attention
+All models share `HurdleTransformer`: a sequence of tokens goes through pre-norm self-attention
 blocks, and the pooled output (CLS + masked mean of content tokens, fused with matrix and context
 skip connections) feeds the two hurdle heads of `HurdleRegressor` (P(pfas_sum > 0) and the level
 given > 0), the same heads and loss as `OptimizedCNN`.
@@ -17,6 +17,8 @@ The content tokens differ:
 
 - `SourceTransformer`: the 20 source groups of the feature table. Self-attention lets every source
   group weigh the others, which `OptimizedCNN` only does after flattening.
+- `OptimizedSourceTransformer`: the same source tokens as `SourceTransformer` (iteration 5), with a piecewise
+  linear year encoding, token dropout and a prediction MSE term in the loss.
 - `FacilityTransformer`: the 32 nearest individual facilities (`pfas_facility_tokens`), an unordered
   set of variable size. Empty slots are masked, so they never receive or give attention.
 
@@ -28,6 +30,8 @@ it with permutation importance.
 `nn.TransformerEncoderLayer` does not return attention weights, so `AttentionBlock` builds the
 same pre-norm layer from `nn.MultiheadAttention`.
 """
+from collections.abc import Sequence
+
 import torch
 import torch.nn as nn
 
@@ -84,9 +88,11 @@ class HurdleTransformer(HurdleRegressor):
         ffn_dim: int = 256,
         dropout: float = 0.15,
         hidden_units: tuple[int, ...] = (128,),
-        nonzero_rate: float = 0.28,
-        nonzero_level: float = 2.9,
+        nonzero_rate: float | Sequence[float] = 0.28,
+        nonzero_level: float | Sequence[float] = 2.9,
         level_loss_weight: float = 1.0,
+        chemicals: Sequence[str] = (),
+        panel_rate: float | Sequence[float] = 0.5,
     ):
         super().__init__()
         self.n_context = n_context
@@ -111,11 +117,15 @@ class HurdleTransformer(HurdleRegressor):
             trunk += [nn.Linear(in_units, units), nn.GELU(), nn.Dropout(dropout)]
             in_units = units
         self.trunk = nn.Sequential(*trunk)
-        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level)
+        self._build_hurdle_heads(in_units, nonzero_rate, nonzero_level, chemicals, panel_rate)
 
     def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
         """(tokens (batch, T, d_model), padding mask (batch, T) with True = empty slot, or None)."""
         raise NotImplementedError
+
+    def context_token(self, context: torch.Tensor) -> torch.Tensor:
+        """(batch, d_model) token of the standardised context columns; subclasses may encode them differently."""
+        return self.context_projection(context)
 
     def outputs(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         content = x[:, :self.n_content_inputs]
@@ -127,7 +137,7 @@ class HurdleTransformer(HurdleRegressor):
         matrix_emb = self.matrix_embedding(matrix)
         special = [self.cls_token.expand(batch, -1, -1), matrix_emb.unsqueeze(1)]
         if self.context_projection is not None:
-            special.append(self.context_projection(context).unsqueeze(1))
+            special.append(self.context_token(context).unsqueeze(1))
         sequence = torch.cat([*special, tokens], dim=1)
 
         mask = None
@@ -187,6 +197,60 @@ class SourceTransformer(HurdleTransformer):
         grid = content.reshape(-1, self.n_sources, self.n_source_features)
         tokens = self.value_projection(grid) + self.source_embedding(self.source_ids)
         return self.token_norm(tokens), None
+
+
+class OptimizedSourceTransformer(SourceTransformer):
+    """Iteration 5 (benchmark v4): the source transformer with the three changes the v4 search kept.
+
+    1. Year as a piecewise linear encoding at the training years instead of a linear projection, so every
+       year step can shift the prediction on its own.
+    2. Token dropout: in training each source token is hidden from attention and from the mean with
+       probability `token_dropout`, so the model cannot lean on single source groups.
+    3. Loss = the hurdle terms + `prediction_loss_weight` x MSE of the prediction itself.
+
+    Args:
+        year_edges: the distinct standardised years of the fit split (what the `context` preprocessor
+            outputs), one bin per year step. The first context column is the year; the other
+            `n_context - 1` columns (month, n_substances, dataset_name, ...) pass through unchanged.
+    """
+
+    def __init__(
+        self,
+        n_sources: int,
+        n_matrices: int,
+        year_edges: Sequence[float],
+        token_dropout: float = 0.1,
+        prediction_loss_weight: float = 1.0,
+        **kwargs,
+    ):
+        edges = torch.tensor(sorted(set(float(e) for e in year_edges)), dtype=torch.float32)
+        n_context = kwargs.get("n_context", 1)
+        if n_context < 1 or len(edges) < 3:
+            raise ValueError("needs n_context >= 1 and at least 3 distinct year_edges")
+        super().__init__(n_sources, n_matrices, **kwargs)
+
+        self.register_buffer("year_low", edges[:-1])
+        self.register_buffer("year_width", edges[1:] - edges[:-1])
+        # replaces the base Linear(n_context, d_model): the year bins plus the other context columns
+        self.context_projection = nn.Linear(len(edges) - 1 + n_context - 1, self.d_model)
+        self.token_dropout = token_dropout
+        self.prediction_loss_weight = prediction_loss_weight
+
+    def context_token(self, context: torch.Tensor) -> torch.Tensor:
+        t = (context[:, :1] - self.year_low) / self.year_width
+        # Bins below the year are 1, the year's bin holds its fraction, bins above are 0; the first and last
+        # bins stay open so years before or after the training years extrapolate (piecewise linear
+        # encoding, Gorishniy et al. 2022).
+        t = torch.cat([t[:, :1].clamp(max=1.0), t[:, 1:-1].clamp(0.0, 1.0), t[:, -1:].clamp(min=0.0)], dim=1)
+        return self.context_projection(torch.cat([t, context[:, 1:]], dim=1))
+
+    def content_tokens(self, content: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
+        tokens, _ = super().content_tokens(content)
+        if not self.training or self.token_dropout == 0:
+            return tokens, None
+        hidden = torch.rand(tokens.shape[:2], device=tokens.device) < self.token_dropout
+        hidden &= ~hidden.all(dim=1, keepdim=True)  # a row needs at least one token to attend to
+        return tokens, hidden
 
 
 class FacilityTransformer(HurdleTransformer):

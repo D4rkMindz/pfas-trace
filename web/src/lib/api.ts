@@ -1,4 +1,5 @@
 import type { Story } from './story';
+import { t } from './i18n.svelte';
 import { DataType, tableFromIPC, type Table } from 'apache-arrow';
 
 export interface Health { status: 'ok' | 'starting'; versions: Record<string, unknown> }
@@ -33,9 +34,9 @@ export class ApiError extends Error {
 /** What the what-if card shows for a failed request; anything but a 422 is a network or server failure. */
 export function predictFailure(e: unknown): { kind: 'outside' | 'bad' | 'failed'; message: string } {
   const code = e instanceof ApiError && e.status === 422 ? e.code : undefined;
-  if (code === 'outside') return { kind: 'outside', message: 'Pick a point inside mainland France.' };
-  if (code === 'matrix' || code === 'year') return { kind: 'bad', message: `The ${code} you selected is not available.` };
-  return { kind: 'failed', message: `The prediction could not be loaded${e instanceof ApiError ? ` (HTTP ${e.status})` : ' (network error)'}.` };
+  if (code === 'outside') return { kind: 'outside', message: t('fail.outside') };
+  if (code === 'matrix' || code === 'year') return { kind: 'bad', message: t('fail.bad', { what: t(code === 'matrix' ? 'fail.matrix' : 'fail.year') }) };
+  return { kind: 'failed', message: t('fail.failed', { detail: e instanceof ApiError ? t('fail.http', { status: e.status }) : t('fail.network') }) };
 }
 
 /** Rows for the card: level, value, 80% interval, detection probability (null hides the row). */
@@ -43,10 +44,10 @@ export function predictView(p: Prediction) {
   const names = new Map(p.nearest.map((f) => [f.facility_id, f.name]));
   return {
     level: p.level, value: p.value, low: p.low, high: p.high, unit: p.unit as 'ng/l' | 'ng/kg',
-    detection: p.p_nonzero == null ? null : p.p_nonzero,
+    detection: p.p_nonzero == null ? null : p.p_nonzero, version: p.model_version,
     nearest: p.nearest.slice(0, 5),
     attention: (p.attention ?? []).slice().sort((a, b) => b.share - a.share).slice(0, 5)
-      .map((a) => ({ name: names.get(a.facility_id) ?? `Facility ${a.facility_id}`, share: a.share })),
+      .map((a) => ({ name: names.get(a.facility_id) ?? t('whatif.facility', { id: a.facility_id }), share: a.share })),
   };
 }
 
@@ -98,5 +99,7 @@ export const fetchPlace = (id: number, s?: AbortSignal) => json<Place>(`/api/pla
 export const fetchLocations = (s?: AbortSignal) => arrow('locations', s);
 export const fetchSamples = (s?: AbortSignal) => arrow('samples', s);
 export const fetchFacilities = (s?: AbortSignal) => arrow('facilities', s);
+/** Training split per row of samples.arrow (0 train, 1 validation, 2 test), for the #dev map. */
+export const fetchSplit = (s?: AbortSignal) => arrow('split', s);
 export const fetchPredict = (p: { lat: number; lon: number; matrix: string; year: number }, s?: AbortSignal) =>
   json<Prediction>(`/api/predict?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))}`, s);

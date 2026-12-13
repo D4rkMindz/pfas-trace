@@ -17,9 +17,12 @@ import pyarrow as pa
 from matplotlib.path import Path as MplPath
 from pfas_import.domain.features import FacilityIndex
 
+from pfas_trace.model.preprocessing import train_val_test
 from pfas_trace.model.serving import Champion
 from pfas_trace.repository.facilities import FACILITY_TABLE, FacilityRepository
-from pfas_trace.repository.features import FACILITY_TOKENS_TABLE, FEATURE_TABLE, FacilityTokenRepository, FeatureRepository
+from pfas_trace.repository.features import (
+    FACILITY_TOKENS_TABLE, FEATURE_TABLE, LOCATION_COLUMN, FacilityTokenRepository, FeatureRepository,
+)
 from pfas_trace.repository.predictions import PredictionRepository
 from pfas_trace.storage.base import TableNotFound, TableStorage
 
@@ -63,7 +66,7 @@ class Snapshot:
     facility_table: pd.DataFrame = field(repr=False)
     versions: dict[str, str]
     etag: str
-    arrow: dict[str, bytes] = field(repr=False)  # gzip-encoded Arrow IPC stream per frame
+    arrow: dict[str, bytes] = field(repr=False)  # gzip-encoded Arrow IPC stream per frame, plus the dev-only "split"
 
 
 def load_departements(geo_dir: Path | str) -> tuple[list[dict], list[list[tuple[MplPath, list[MplPath]]]]]:
@@ -114,6 +117,18 @@ def _label(group: str, facilities: pd.DataFrame) -> str:
     return str(names.iloc[0]).capitalize() if len(names) else group
 
 
+def training_split(features: pd.DataFrame, family: str) -> np.ndarray:
+    """uint8 per feature row: 0 train, 1 validation, 2 test, as `train_val_test` split the champion's training data.
+
+    The split groups by station name, so every row of a name lands on one side. The sklearn baseline
+    (01_Baseline) fits on the training and validation stations together, so for it they are all train.
+    """
+    fit, val, test = train_val_test(features)
+    split_of = {**dict.fromkeys(fit[LOCATION_COLUMN], 0), **dict.fromkeys(val[LOCATION_COLUMN], 0 if family == "sklearn" else 1),
+                **dict.fromkeys(test[LOCATION_COLUMN], 2)}
+    return features[LOCATION_COLUMN].map(split_of).to_numpy(dtype="uint8")
+
+
 def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[[], Champion]) -> Snapshot:
     versions = repos.versions()
     features = FeatureRepository(repos.storage).features()
@@ -152,7 +167,9 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
         "matrix": features["matrix"].map(code_of).astype("uint8"),
         "value": features["pfas_sum"].astype("float32"),
         "predicted": predicted.to_numpy(dtype="float32"),
+        "split": training_split(features, champion.family),
     }).sort_values(["location", "day"], kind="mergesort").reset_index(drop=True)
+    split = samples.pop("split")  # served apart, for the #dev map only
 
     groups = sorted(facility_table["source_group"].dropna().unique())
     group_code = {g: i for i, g in enumerate(groups)}
@@ -174,7 +191,8 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
         source_groups=source_groups, departements=departements, thresholds=thresholds,
         champion=champion, index=FacilityIndex.build(facility_table), features=features,
         facility_table=facility_table, versions=versions, etag=etag,
-        arrow={"locations": _encode(locations), "samples": _encode(samples), "facilities": _encode(facilities)},
+        arrow={"locations": _encode(locations), "samples": _encode(samples), "facilities": _encode(facilities),
+               "split": _encode(split.to_frame())},
     )
 
 

@@ -106,7 +106,7 @@ endif
 	@rm -f $(APPDATA)/api.env $(APPDATA)/predictor.env
 	@[ ! -f $(APPDATA)/gcp-reader.json ] || echo GOOGLE_APPLICATION_CREDENTIALS=/appdata/gcp-reader.json > $(APPDATA)/api.env
 	@[ ! -f $(APPDATA)/gcp-predictor.json ] || echo GOOGLE_APPLICATION_CREDENTIALS=/appdata/gcp-predictor.json > $(APPDATA)/predictor.env
-	$(APP_COMPOSE) up -d --build
+	$(if $(OP_SERVICE_ACCOUNT_TOKEN),VITE_GA_ID=$$(op read "op://srv67/pfas-g-tag-id/credential")) $(APP_COMPOSE) up -d --build
 
 app-down:
 	$(APP_COMPOSE) down

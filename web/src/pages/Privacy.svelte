@@ -1,6 +1,7 @@
 <script lang="ts">
   import { LEGAL } from '../lib/legal';
   import { t } from '../lib/i18n.svelte';
+  import { reset } from '../lib/consent.svelte';
 </script>
 
 <h1>{t('privacy.h1')}</h1>
@@ -11,6 +12,11 @@
 
 <h2>{t('privacy.server.h')}</h2>
 <p>{t('privacy.server.p', { days: LEGAL.logRetentionDays })}</p>
+
+{#if import.meta.env.VITE_GA_ID}
+  <h2>{t('privacy.ga.h')}</h2>
+  <p>{t('privacy.ga.p')} <button type="button" onclick={reset}>{t('privacy.ga.reset')}</button></p>
+{/if}
 
 <h2>{t('privacy.not.h')}</h2>
 <ul>

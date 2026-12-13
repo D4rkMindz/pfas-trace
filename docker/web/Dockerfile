@@ -4,6 +4,8 @@ WORKDIR /w
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web ./
+# GA4 measurement ID; empty = no consent bar, no analytics.
+ARG VITE_GA_ID=
 RUN pnpm build
 
 FROM nginx:alpine

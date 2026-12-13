@@ -7,6 +7,7 @@ import Story from './Story.svelte';
 // Old links to the free map used the hash.
 if (location.pathname === '/' && location.hash === '#map') location.replace('/map');
 const target = document.getElementById('app')!;
+if (import.meta.env.VITE_GA_ID) import('./ui/ConsentBar.svelte').then((m) => mount(m.default, { target: document.body }));
 const r = route(location.pathname);
 // The story page never downloads MapLibre, deck.gl or the Arrow data.
 if (r === 'map') loadMap().then((m) => mount(m.default, { target }));

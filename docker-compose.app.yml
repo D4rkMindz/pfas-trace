@@ -18,6 +18,8 @@ x-web: &web
   build:
     context: .
     dockerfile: docker/web/Dockerfile
+    args:
+      VITE_GA_ID: ${VITE_GA_ID:-}
   volumes:
     - ${APPDATA:-./appdata}/tiles:/srv/tiles:ro
   depends_on: [api]

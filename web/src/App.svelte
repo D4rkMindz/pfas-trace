@@ -150,9 +150,9 @@
       worker = new Worker(new URL('./workers/filter.ts', import.meta.url), { type: 'module' });
       const s0 = samples as unknown as SampleColumns;
       // slice: Arrow columns can share one buffer, so copy before transferring.
-      const cols: SampleColumns = { location: s0.location.slice(), day: s0.day.slice(), matrix: s0.matrix.slice(), value: s0.value.slice(), predicted: s0.predicted.slice() };
+      const cols: SampleColumns = { location: s0.location.slice(), day: s0.day.slice(), matrix: s0.matrix.slice(), value: s0.value.slice(), predicted: s0.predicted.slice(), absent: s0.absent.slice() };
       worker.onmessage = (e: MessageEvent<FilterResult>) => (result = { locs, r: e.data, m });
-      worker.postMessage({ init: { cols, n } }, [cols.location.buffer, cols.day.buffer, cols.matrix.buffer, cols.value.buffer, cols.predicted.buffer] as ArrayBuffer[]);
+      worker.postMessage({ init: { cols, n } }, [cols.location.buffer, cols.day.buffer, cols.matrix.buffer, cols.value.buffer, cols.predicted.buffer, cols.absent.buffer] as ArrayBuffer[]);
     })().catch(failed);
     return () => { ctl.abort(); worker?.terminate(); };
   });

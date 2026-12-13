@@ -1,5 +1,5 @@
 // Latest sample per location inside a filter. Pure core + worker wiring at the bottom.
-export interface SampleColumns { location: Uint32Array; day: Int32Array; matrix: Uint8Array; value: Float32Array; predicted: Float32Array }
+export interface SampleColumns { location: Uint32Array; day: Int32Array; matrix: Uint8Array; value: Float32Array; predicted: Float32Array; absent: Uint8Array }
 export interface FilterMsg { matrices: number[]; yearFrom: number; yearTo: number; colourMode: 'measured' | 'predicted' | 'error' }
 export interface FilterResult {
   /** 1 where the location has a sample in the filter */
@@ -38,7 +38,7 @@ export function latestPerLocation(s: SampleColumns, nLocations: number, f: Filte
     has[l] = 1; latest[l] = d;
     const v = s.value[i]!, p = s.predicted[i]!;
     value[l] = v; matrix[l] = s.matrix[i]!;
-    colour[l] = f.colourMode === 'measured' ? v : f.colourMode === 'predicted' ? p : Math.log1p(v) - Math.log1p(p);
+    colour[l] = f.colourMode === 'measured' ? v : f.colourMode === 'predicted' ? (s.absent[i] ? 0 : p) : Math.log1p(v) - Math.log1p(p);
   }
   return { has, latest, value, matrix, colour, splits };
 }

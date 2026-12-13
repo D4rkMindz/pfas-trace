@@ -159,14 +159,17 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
     code_of = {m: i for i, m in enumerate(matrix_names)}
 
     predicted = features[["location_id", "matrix", "year"]].merge(
-        predictions[["location_id", "matrix", "year", "value"]].drop_duplicates(["location_id", "matrix", "year"]),
-        on=["location_id", "matrix", "year"], how="left")["value"]
+        predictions.reindex(columns=["location_id", "matrix", "year", "value", "present"])
+        .drop_duplicates(["location_id", "matrix", "year"]),
+        on=["location_id", "matrix", "year"], how="left")
     samples = pd.DataFrame({
         "location": features["location_id"].astype("uint32"),
         "day": ((features["date"] - pd.Timestamp("1970-01-01", tz=features["date"].dt.tz)) // pd.Timedelta(days=1)).astype("int32"),
         "matrix": features["matrix"].map(code_of).astype("uint8"),
         "value": features["pfas_sum"].astype("float32"),
-        "predicted": predicted.to_numpy(dtype="float32"),
+        "predicted": predicted["value"].to_numpy(dtype="float32"),
+        # 1 where the champion's green label says no PFAS: the predicted map shows it as level 1, like a measured 0
+        "absent": (predicted["present"] == False).fillna(False).to_numpy(dtype="uint8"),  # noqa: E712, null stays 0
         "split": training_split(features),
     }).sort_values(["location", "day"], kind="mergesort").reset_index(drop=True)
     split = samples.pop("split")  # served apart, for the #dev map only
@@ -185,7 +188,9 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
     t1, t2 = np.quantile(solid, [1 / 3, 2 / 3]) if len(solid) else (0.0, 0.0)
     thresholds = {"water": WATER_THRESHOLDS, "solid": [float(t1), float(t2)]}
 
-    etag = hashlib.sha1(json.dumps(versions, sort_keys=True).encode()).hexdigest()
+    # The column layout is part of the tag: a new served column must not be answered by a browser's cached copy (304).
+    layout = {k: list(f.columns) for k, f in {"locations": locations, "samples": samples, "facilities": facilities}.items()}
+    etag = hashlib.sha1(json.dumps([versions, layout], sort_keys=True).encode()).hexdigest()
     return Snapshot(
         locations=locations, samples=samples, facilities=facilities, matrices=matrices,
         source_groups=source_groups, departements=departements, thresholds=thresholds,

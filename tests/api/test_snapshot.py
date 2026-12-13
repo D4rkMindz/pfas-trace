@@ -32,7 +32,8 @@ def test_dtypes_and_order(fixture):
     assert dict(snap.locations.dtypes.astype(str)) == {
         "lon": "float32", "lat": "float32", "dept": "uint8", "name": "object", "city": "object"}
     assert dict(snap.samples.dtypes.astype(str)) == {
-        "location": "uint32", "day": "int32", "matrix": "uint8", "value": "float32", "predicted": "float32"}
+        "location": "uint32", "day": "int32", "matrix": "uint8", "value": "float32", "predicted": "float32",
+        "absent": "uint8"}
     assert dict(snap.facilities.dtypes.astype(str)) == {
         "facility_id": "uint32", "lon": "float32", "lat": "float32", "class": "uint8", "group": "uint8"}
     s = snap.samples

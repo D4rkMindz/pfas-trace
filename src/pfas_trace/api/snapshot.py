@@ -117,14 +117,14 @@ def _label(group: str, facilities: pd.DataFrame) -> str:
     return str(names.iloc[0]).capitalize() if len(names) else group
 
 
-def training_split(features: pd.DataFrame, family: str) -> np.ndarray:
+def training_split(features: pd.DataFrame) -> np.ndarray:
     """uint8 per feature row: 0 train, 1 validation, 2 test, as `train_val_test` split the champion's training data.
 
-    The split groups by station name, so every row of a name lands on one side. The sklearn baseline
-    (01_Baseline) fits on the training and validation stations together, so for it they are all train.
+    The split groups by station name, so every row of a name lands on one side. Every family holds the
+    validation stations out of the fit (01_Baseline uses them for the green decision).
     """
     fit, val, test = train_val_test(features)
-    split_of = {**dict.fromkeys(fit[LOCATION_COLUMN], 0), **dict.fromkeys(val[LOCATION_COLUMN], 0 if family == "sklearn" else 1),
+    split_of = {**dict.fromkeys(fit[LOCATION_COLUMN], 0), **dict.fromkeys(val[LOCATION_COLUMN], 1),
                 **dict.fromkeys(test[LOCATION_COLUMN], 2)}
     return features[LOCATION_COLUMN].map(split_of).to_numpy(dtype="uint8")
 
@@ -167,7 +167,7 @@ def build_snapshot(repos: Repos, geo_dir: Path | str, champion_loader: Callable[
         "matrix": features["matrix"].map(code_of).astype("uint8"),
         "value": features["pfas_sum"].astype("float32"),
         "predicted": predicted.to_numpy(dtype="float32"),
-        "split": training_split(features, champion.family),
+        "split": training_split(features),
     }).sort_values(["location", "day"], kind="mergesort").reset_index(drop=True)
     split = samples.pop("split")  # served apart, for the #dev map only
 

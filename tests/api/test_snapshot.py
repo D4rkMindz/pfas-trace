@@ -7,7 +7,7 @@ import pytest
 from fixtures.make_snapshot import make_fixture, repos_for
 
 from pfas_trace.api.snapshot import (
-    NO_DEPT, SnapshotStore, assign_departements, build_snapshot, load_departements, training_split,
+    NO_DEPT, SnapshotStore, assign_departements, build_snapshot, load_departements,
 )
 from pfas_trace.model.preprocessing import train_val_test
 from pfas_trace.model.serving import Champion
@@ -70,9 +70,7 @@ def test_split_stream_follows_the_training_split(fixture):
     _, val, test = train_val_test(snap.features)
     location = snap.samples["location"].to_numpy()
     assert set(location[split == 2]) == set(test["location_id"])  # still aligned after samples are sorted
-    assert set(split) == {0, 2}  # the fixture champion is sklearn: its validation stations count as train
-    torch_split = training_split(snap.features, "facility_tokens")
-    assert set(snap.features["name"][torch_split == 1]) == set(val["name"])
+    assert set(location[split == 1]) == set(val["location_id"])  # sklearn champions hold validation out too
 
 
 def test_dept_outside_is_255(fixture):

@@ -19,6 +19,7 @@ dependencies = [
     "mlflow>=3.17.1",
     "pandas>=3.0.6",
     "pfas-import",
+    "pip>=26.3.1",
     "plotly>=7.1.0",
     "pyarrow>=25.0.1",
     "pydantic-settings>=2.15.0",

@@ -31,6 +31,10 @@ from mlflow import MlflowClient
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.lines import Line2D
+from matplotlib.patches import PathPatch
+from matplotlib.textpath import TextPath
+from matplotlib.transforms import Affine2D, ScaledTranslation
 
 from pfas_trace.api.snapshot import WATER_THRESHOLDS, WATER_UNIT
 from pfas_trace.api.story import levels
@@ -49,6 +53,18 @@ SHORT = {
     "source-transformer-per-chemical": "Source transformer", "facility-transformer-per-chemical": "Facility transformer",
     RIVAL: "Optimized source transformer",
 }
+# Short labels of the blank slide figures, large enough to read from the back row.
+ABBR = {
+    DUMMY: "D", REFERENCE: "HGBsum", CHAMPION: "HGBchem", "simple-cnn-per-chemical": "S-CNN",
+    "optimized-cnn-per-chemical": "O-CNN", "source-transformer-per-chemical": "S-T",
+    "facility-transformer-per-chemical": "F-T", RIVAL: "OS-T",
+}
+ABBR_SIZE = 13
+ERRORS = [("rmse", "RMSE of the served sum (lower is better)", False, "RMSE_served_sum"),
+          ("own_panel_rmse", "RMSE over each sample's own panel (lower is better)", False, "RMSE_own_panel"),
+          ("mae", "MAE of the served sum (lower is better)", False, "MAE_served_sum"),
+          ("r2", "R² of the served sum (higher is better)", True, "R2_served_sum")]
+PARTS = ("analyzed-here", "detected", "level")  # file names of the champion's three boosting parts per chemical
 MIN_ROWS = 300  # water types with fewer test rows stay off the spider plot
 TOP_CHEMICALS = 3  # chemicals in the champion's learning curves, by test detections
 
@@ -65,6 +81,38 @@ plt.rcParams.update({
 
 def color(name: str) -> str:
     return COLOR.get(name, GRAY)
+
+
+def save(fig: plt.Figure, path: Path, transparent: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, transparent=transparent)
+    plt.close(fig)
+
+
+def losses(ax: plt.Axes, name: str, train: np.ndarray | pd.Series, val: np.ndarray | pd.Series) -> None:
+    """Train and validation loss in the model's colour (train lighter); grey models keep grey and black."""
+    x_train = train.index if isinstance(train, pd.Series) else np.arange(len(train))
+    x_val = val.index if isinstance(val, pd.Series) else np.arange(len(val))
+    c = COLOR.get(name)
+    ax.plot(x_train, np.asarray(train), color=c or GRAY, alpha=0.45 if c else 1, linewidth=2, label="train")
+    ax.plot(x_val, np.asarray(val), color=c or INK, linewidth=2, label="validation")
+
+
+def loss_legend(name: str) -> plt.Figure:
+    """The train and validation lines of `losses` in the model's colour, without a plot."""
+    fig, ax = plt.subplots(figsize=(1.6, 0.6))
+    losses(ax, name, np.array([]), np.array([]))
+    ax.axis("off")
+    ax.legend(loc="center", fontsize=ABBR_SIZE)
+    return fig
+
+
+def line_legend(lines: dict[str, dict]) -> plt.Figure:
+    """Only a legend: one line per label, drawn in the style (Line2D keywords) it has in its blank figure."""
+    fig, ax = plt.subplots(figsize=(1.6, 0.6))
+    ax.axis("off")
+    ax.legend([Line2D([], [], **style) for style in lines.values()], list(lines), loc="center", fontsize=ABBR_SIZE)
+    return fig
 
 
 def rmse(y: np.ndarray, p: np.ndarray) -> float:
@@ -112,11 +160,11 @@ def spider(ax: plt.Axes, labels: list[str], series: dict[str, list[float]], rlab
     return angles
 
 
-def spider_scorecard(runs: pd.DataFrame) -> plt.Figure:
+def spider_scorecard(runs: pd.DataFrame, blank: bool = False) -> plt.Figure:
     m = runs[["rmse", "own_panel_rmse", "mae", "r2", "green_ok", "pfas_ok"]]
     dummy = m.loc[DUMMY]
-    labels = ["RMSE\n(served sum)", "RMSE\n(own panel)", "MAE", "R²", "Green samples\nshown green",
-              "PFAS samples\nnot shown green"]
+    labels = [""] * 6 if blank else ["RMSE\n(served sum)", "RMSE\n(own panel)", "MAE", "R²", "Green samples\nshown green",
+                                     "PFAS samples\nnot shown green"]
     series = {name: [1 - m.at[name, "rmse"] / dummy["rmse"], 1 - m.at[name, "own_panel_rmse"] / dummy["own_panel_rmse"],
                      1 - m.at[name, "mae"] / dummy["mae"], max(m.at[name, "r2"], 0.0),
                      m.at[name, "green_ok"], m.at[name, "pfas_ok"]]
@@ -126,6 +174,8 @@ def spider_scorecard(runs: pd.DataFrame) -> plt.Figure:
     for angle in angles[4:]:  # the 80/80 rule holds only on the two rates of the green label
         arc = np.linspace(angle - 0.15, angle + 0.15, 20)
         ax.plot(arc, np.full_like(arc, MIN_RATE), color=INK, linewidth=1.2, linestyle=(0, (2, 2)))
+    if blank:
+        return fig
     ax.annotate("80% rule", ((angles[4] + angles[5]) / 2, 0.93), fontsize=8, color=INK, ha="center", va="center")
     ax.legend(loc="upper left", bbox_to_anchor=(-0.25, 1.15), fontsize=9)
     fig.text(0.5, 0.0, "Outward is better. Errors as skill against the dummy, 1 − error / dummy error; R² cut at 0. "
@@ -155,7 +205,15 @@ def spider_water_types(preds: dict[str, pd.DataFrame]) -> plt.Figure:
     return fig
 
 
-def label_rates(runs: pd.DataFrame) -> plt.Figure:
+BLANK_RATE_LABELS = {DUMMY: (0.672, 0.810, "left", False), REFERENCE: (0.759, 0.8444, "left", False),
+                     CHAMPION: (0.8105, 0.816, "center", False), RIVAL: (0.7765, 0.8135, "center", False),
+                     "simple-cnn-per-chemical": (0.754, 0.8072, "right", False),
+                     "optimized-cnn-per-chemical": (0.7732, 0.7975, "center", False),
+                     "source-transformer-per-chemical": (0.780, 0.7714, "left", False),
+                     "facility-transformer-per-chemical": (0.744, 0.7898, "right", False)}
+
+
+def label_rates(runs: pd.DataFrame, blank: bool = False) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(8, 5.2))
     ax.add_patch(plt.Rectangle((MIN_RATE, MIN_RATE), 1, 1, color=COLOR[CHAMPION], alpha=0.06, linewidth=0))
     ax.axvline(MIN_RATE, color=INK2, linewidth=1, linestyle="--")
@@ -171,9 +229,11 @@ def label_rates(runs: pd.DataFrame) -> plt.Figure:
         passes = r["label_ok"] == 1 and r["val_label_ok"] == 1
         ax.scatter(r["green_ok"], r["pfas_ok"], s=70, marker="D" if name == REFERENCE else "o", zorder=3,
                    facecolor=color(name) if passes else "white", edgecolor=color(name), linewidth=2)
-        x, y, ha, leader = labels[name]
-        text = SHORT[name].replace(" (champion)", "\n(champion)").replace("source transformer", "source\ntransformer")
-        ax.annotate(text, (r["green_ok"], r["pfas_ok"]), xytext=(x, y), fontsize=8.5, ha=ha, va="center",
+        x, y, ha, leader = (BLANK_RATE_LABELS if blank else labels)[name]
+        text = ABBR[name] if blank else (
+            SHORT[name].replace(" (champion)", "\n(champion)").replace("source transformer", "source\ntransformer"))
+        ax.annotate(text, (r["green_ok"], r["pfas_ok"]), xytext=(x, y), fontsize=ABBR_SIZE if blank else 8.5,
+                    ha=ha, va="center",
                     fontweight="bold" if name == CHAMPION else "normal",
                     arrowprops=dict(arrowstyle="-", color=INK2, linewidth=0.8, shrinkA=2, shrinkB=6) if leader else None)
     ax.set_xlim(0.64, 0.85)
@@ -182,9 +242,11 @@ def label_rates(runs: pd.DataFrame) -> plt.Figure:
     ax.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.02))
     ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
     ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
+    ax.text(0.847, 0.852, "both ≥ 80%", ha="right", va="top", fontsize=8.5, color=INK2)
+    if blank:
+        return fig
     ax.set_xlabel("Green samples shown green (test)")
     ax.set_ylabel("PFAS samples not shown green (test)")
-    ax.text(0.847, 0.852, "both ≥ 80%", ha="right", va="top", fontsize=8.5, color=INK2)
     fig.text(0.5, -0.02, "Filled: both rates ≥ 80% on validation and test, the champion rule. "
              "The reference predicts the sum directly and is never a candidate.", ha="center", fontsize=8, color=INK2)
     return fig
@@ -251,7 +313,7 @@ def level_confusion(preds: dict[str, pd.DataFrame], units: pd.Series, runs: pd.D
     return fig
 
 
-def leakage(preds: dict[str, pd.DataFrame], features: pd.DataFrame) -> tuple[plt.Figure, float]:
+def leakage(preds: dict[str, pd.DataFrame], features: pd.DataFrame, blank: bool = False) -> tuple[plt.Figure, float]:
     fit, val, test = preprocessing.train_val_test(features)
     assert set(test["name"]) == set(preds[CHAMPION]["name"]), "the feature table does not give the runs' split"
     seen_coords = set(zip(pd.concat([fit, val])["lat"].round(6), pd.concat([fit, val])["lon"].round(6)))
@@ -266,8 +328,11 @@ def leakage(preds: dict[str, pd.DataFrame], features: pd.DataFrame) -> tuple[plt
         ax.plot([r["seen"], r["unseen"]], [i, i], color=GRID, linewidth=3, solid_capstyle="round", zorder=1)
         ax.scatter(r["seen"], i, s=60, color=color(name), edgecolor="white", linewidth=1.5, zorder=3)
         ax.scatter(r["unseen"], i, s=60, facecolor="white", edgecolor=color(name), linewidth=2, zorder=3)
-    ax.set_yticks(range(len(table)), [SHORT[n] for n in table.index])
+    ax.set_yticks(range(len(table)), [(ABBR if blank else SHORT)[n] for n in table.index],
+                  fontsize=ABBR_SIZE if blank else None)
     ax.grid(axis="y", visible=False)
+    if blank:
+        return fig, seen.mean()
     ax.scatter([], [], s=60, color=INK2, label=f"coordinates also in training ({seen.mean():.0%} of rows)")
     ax.scatter([], [], s=60, facecolor="white", edgecolor=INK2, linewidth=2, label="coordinates never seen in training")
     ax.legend(loc="upper right", fontsize=8.5)
@@ -288,13 +353,13 @@ def load_benchmark() -> dict[str, pd.DataFrame]:
                 for name in ("accuracy_and_training", "latency", "users")}
 
 
-def bars(ax: plt.Axes, values: pd.Series, title: str, fmt: str, higher_is_better: bool,
+def bars(ax: plt.Axes, values: pd.Series, title: str, fmt: str | None, higher_is_better: bool,
          reference: float | None = None) -> None:
     """One bar per model, the best at the top, each in its model's colour."""
     values = values.dropna().sort_values(ascending=higher_is_better)
     y = np.arange(len(values))
     ax.barh(y, values.to_numpy(), color=[color(n) for n in values.index], height=0.6)
-    for i, v in enumerate(values):
+    for i, v in enumerate(values if fmt else []):
         ax.annotate(fmt.format(v), (max(v, 0), i), xytext=(4, 0), textcoords="offset points", va="center",
                     fontsize=8, color=INK2, zorder=4, bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
     if reference is not None:  # behind the value labels, whose white box hides it
@@ -308,15 +373,28 @@ def bars(ax: plt.Axes, values: pd.Series, title: str, fmt: str, higher_is_better
 def metrics_errors(results: pd.DataFrame) -> plt.Figure:
     fig, axes = plt.subplots(2, 2, figsize=(12, 6.5))
     dummy = results.loc[DUMMY]
-    for ax, (column, title, higher) in zip(axes.flat, [
-            ("rmse", "RMSE of the served sum (lower is better)", False),
-            ("own_panel_rmse", "RMSE over each sample's own panel (lower is better)", False),
-            ("mae", "MAE of the served sum (lower is better)", False),
-            ("r2", "R² of the served sum (higher is better)", True)]):
+    for ax, (column, title, higher, _) in zip(axes.flat, ERRORS):
         bars(ax, results[column], title, "{:.3f}", higher, None if higher else dummy[column])
     fig.text(0.5, -0.01, "Test split, log1p scale. Dashed: the dummy. The reference predicts the sum directly, so it "
              "has no own-panel RMSE.", ha="center", fontsize=8, color=INK2)
     fig.tight_layout()
+    return fig
+
+
+def error_metric(results: pd.DataFrame, column: str, higher: bool) -> plt.Figure:
+    """One error metric of metrics_errors for a slide: each model's name inside its bar, after it when it does not fit."""
+    fig, ax = plt.subplots(figsize=(10, 5))
+    bars(ax, results[column], "", None, higher, None if higher else results.at[DUMMY, column])
+    ax.tick_params(axis="x", labelsize=13)
+    ax.set_yticks([])
+    fig.canvas.draw()  # fixes the axis limits, so a name can be measured against its bar
+    renderer = fig.canvas.get_renderer()
+    for i, (name, v) in enumerate(results[column].dropna().sort_values(ascending=higher).items()):
+        text = ax.annotate(ABBR[name], (0, i), xytext=(8, 0), textcoords="offset points", va="center", fontsize=16,
+                           color="white" if name in COLOR else INK, zorder=4)
+        if text.get_window_extent(renderer).x1 + 8 > ax.transData.transform((max(v, 0), i))[0]:
+            text.xy = (max(v, 0), i)
+            text.set_color(INK)
     return fig
 
 
@@ -333,7 +411,8 @@ def metrics_label_cost(results: pd.DataFrame) -> plt.Figure:
     return fig
 
 
-def learning_curves(results: pd.DataFrame) -> plt.Figure:
+def learning_curves(results: pd.DataFrame, blank_dir: Path | None = None) -> plt.Figure:
+    """All models in one figure; with blank_dir also one unlabelled file per model in it."""
     client = MlflowClient()
 
     def curve(run_id: str, key: str) -> pd.Series:
@@ -344,8 +423,11 @@ def learning_curves(results: pd.DataFrame) -> plt.Figure:
     for ax, name in zip(axes.flat, names):
         train, val = (curve(results.at[name, "run_id"], key) for key in ("train_loss", "val_loss"))
         assert len(train) and len(val), f"{name}: no loss history"
-        ax.plot(train.index, train.to_numpy(), color=GRAY, linewidth=2, label="train")
-        ax.plot(val.index, val.to_numpy(), color=INK, linewidth=2, label="validation")
+        losses(ax, name, train, val)
+        if blank_dir:
+            one, single = plt.subplots(figsize=(6, 4))
+            losses(single, name, train, val)
+            save(one, blank_dir / f"{name}.png", transparent=True)
         ax.set_title(SHORT[name], loc="left", fontsize=10, fontweight="bold" if name == RIVAL else "normal")
         ax.set_xlabel("iteration" if name == REFERENCE else "epoch", fontsize=8)
         ax.tick_params(labelsize=8)
@@ -357,7 +439,8 @@ def learning_curves(results: pd.DataFrame) -> plt.Figure:
     return fig
 
 
-def champion_learning_curves(results: pd.DataFrame) -> plt.Figure:
+def champion_learning_curves(results: pd.DataFrame, blank_dir: Path | None = None) -> plt.Figure:
+    """The top chemicals in one figure; with blank_dir also <chemical>/<part>.png without labels in it."""
     run_id = results.at[CHAMPION, "run_id"]
     model = mlflow.sklearn.load_model(f"models:/{MlflowClient().get_run(run_id).outputs.model_outputs[-1].model_id}")
     table = pd.read_csv(mlflow.artifacts.download_artifacts(
@@ -368,15 +451,18 @@ def champion_learning_curves(results: pd.DataFrame) -> plt.Figure:
     titles = ("analysed here? (log loss)", "detected if analysed? (log loss)", "level if detected (half squared error)")
     fig, axes = plt.subplots(len(top), 3, figsize=(13, 2.6 * len(top)), squeeze=False)
     for row, chemical in zip(axes, top):
-        for ax, part, title in zip(row, model.parts_[list(model.chemicals).index(chemical)], titles):
+        for ax, part, title, file in zip(row, model.parts_[list(model.chemicals).index(chemical)], titles, PARTS):
             ax.set_title(f"{chemical}: {title}", loc="left", fontsize=9)
             ax.tick_params(labelsize=8)
             if isinstance(part, float):  # too few rows: the part predicts its training rate
                 ax.text(0.5, 0.5, "too few rows: constant", ha="center", va="center", transform=ax.transAxes)
                 continue
             # sklearn stores the negative loss per iteration (scoring="loss"), the first before any tree.
-            ax.plot(-np.asarray(part.train_score_), color=GRAY, linewidth=2, label="train")
-            ax.plot(-np.asarray(part.validation_score_), color=INK, linewidth=2, label="validation")
+            losses(ax, CHAMPION, -np.asarray(part.train_score_), -np.asarray(part.validation_score_))
+            if blank_dir:
+                one, single = plt.subplots(figsize=(6, 4))
+                losses(single, CHAMPION, -np.asarray(part.train_score_), -np.asarray(part.validation_score_))
+                save(one, blank_dir / chemical / f"{file}.png", transparent=True)
     axes[0, 0].legend(fontsize=8)
     for ax in axes[-1]:
         ax.set_xlabel("boosting iteration", fontsize=8)
@@ -388,24 +474,43 @@ def champion_learning_curves(results: pd.DataFrame) -> plt.Figure:
     return fig
 
 
-def users(table: pd.DataFrame) -> plt.Figure:
+def bar_number(ax: plt.Axes, text: str, right: float, bottom: float, height_pt: float, fill: str) -> None:
+    """The number as glyph outlines exactly height_pt tall, its ink ending at x=right and sitting on y=bottom."""
+    path = TextPath((0, 0), text, size=1)
+    ink = path.get_extents()
+    to_bar = (Affine2D().translate(-ink.x1, -ink.y0).scale(height_pt / ink.height / 72) + ax.figure.dpi_scale_trans
+              + ScaledTranslation(right, bottom, ax.transData))
+    ax.add_patch(PathPatch(path, transform=to_bar, facecolor=fill, edgecolor="none", zorder=4))
+
+
+def users(table: pd.DataFrame, blank: bool = False) -> plt.Figure:
     table = table.sort_values("100_one_by_one_ms")
     y = np.arange(len(table))
     fig, ax = plt.subplots(figsize=(10, 5))
-    for offset, column, fill, label in [(0.2, "100_one_by_one_ms", INK2, "100 requests one by one"),
-                                        (-0.2, "100_batched_ms", GRAY, "100 requests in one batch")]:
-        ax.barh(y + offset, table[column], height=0.38, color=fill, label=label)
-        for i, v in enumerate(table[column]):
+    height = 0.38
+    ax.set_ylim(-0.5, len(table) - 0.5)
+    fig.subplots_adjust(bottom=0.2)  # fixed before the bar's height in points is read
+    height_pt = ax.get_position().height * fig.get_figheight() * 72 * height / len(table)
+    for offset, column, fill, ink, label in [(0.2, "100_one_by_one_ms", INK2, "white", "100 requests one by one"),
+                                             (-0.2, "100_batched_ms", GRAY, INK, "100 requests in one batch")]:
+        ax.barh(y + offset, table[column], height=height, color=fill, label=label)
+        for i, v in enumerate(table[column] if blank else []):
+            bar_number(ax, f"{v:.0f}" if v > 9 else f"{v:.1f}", v, i + offset - height / 2, height_pt, ink)
+        for i, v in enumerate([] if blank else table[column]):
             ax.annotate(f"{v / 1000:.1f} s" if v >= 1000 else f"{v:.0f} ms" if v >= 10 else f"{v:.1f} ms",
                         (v, i + offset), xytext=(4, 0), textcoords="offset points", va="center", fontsize=7.5,
                         color=INK2)
-    ax.set_yticks(y, [SHORT[n] for n in table.index], fontsize=8.5)
+    names = ABBR if blank else SHORT
+    ax.set_yticks(y, [names[n] for n in table.index], fontsize=ABBR_SIZE if blank else 8.5)
     for label in ax.get_yticklabels():
-        label.set_fontweight("bold" if label.get_text() == SHORT[CHAMPION] else "normal")
+        label.set_fontweight("bold" if label.get_text() == names[CHAMPION] else "normal")
     ax.set_xscale("log")
-    ax.set_xlabel("time to answer 100 people, CPU (log scale)")
     ax.grid(axis="y", visible=False)
-    ax.legend(loc="lower right", fontsize=8.5)
+    if blank:
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.09), ncol=2, fontsize=ABBR_SIZE - 2)
+    else:
+        ax.set_xlabel("time to answer 100 people, CPU (log scale)")
+        ax.legend(loc="lower right", fontsize=8.5)
     ax.margins(x=0.15)
     return fig
 
@@ -421,7 +526,7 @@ _check = pd.DataFrame({"x": [1, 2, 3, 2], "y": [3, 1, 0.5, 2]}, index=list("abcd
 assert list(pareto_front(_check, "x", "y")) == ["a", "b", "c"]  # d is slower and worse than b
 
 
-def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame) -> plt.Figure:
+def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame, blank: bool = False) -> plt.Figure:
     fp32 = latency[latency["variant"] == "fp32"]["single_p50_ms"]
     points = results[["rmse", "label_ok", "val_label_ok"]].join(fp32).drop(index=DUMMY)
     front = pareto_front(points, "single_p50_ms", "rmse")
@@ -431,10 +536,17 @@ def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame) -> plt.Fig
               "optimized-cnn-per-chemical": (0.1, 1.49, "center", True),
               "source-transformer-per-chemical": (1.6, 1.51, "left", True),
               "facility-transformer-per-chemical": (1.2, 1.61, "left", True)}
+    if blank:
+        labels = {REFERENCE: (45, 1.355, "left", False), CHAMPION: (420, 1.49, "center", False),
+                  RIVAL: (0.4, 1.41, "center", True), "simple-cnn-per-chemical": (0.35, 1.60, "center", True),
+                  "optimized-cnn-per-chemical": (0.16, 1.531, "right", False),
+                  "source-transformer-per-chemical": (1.0, 1.51, "left", True),
+                  "facility-transformer-per-chemical": (1.0, 1.60, "left", True)}
+    names, size = (ABBR, ABBR_SIZE) if blank else (SHORT, 8.5)
     fig, ax = plt.subplots(figsize=(10, 5.6))
     ax.axhline(results.at[DUMMY, "rmse"], color=INK2, linestyle="--", linewidth=1)
-    ax.annotate(SHORT[DUMMY], (points["single_p50_ms"].min(), results.at[DUMMY, "rmse"]), xytext=(0, -12),
-                textcoords="offset points", fontsize=8, color=INK2)
+    ax.annotate(names[DUMMY], (points["single_p50_ms"].min(), results.at[DUMMY, "rmse"]), xytext=(0, -4 if blank else -12),
+                textcoords="offset points", fontsize=size if blank else 8, color=INK2, va="top" if blank else "baseline")
     ax.plot(points.loc[front, "single_p50_ms"], points.loc[front, "rmse"], color=INK2, linewidth=1.5, zorder=2,
             label="Pareto front: nothing is both faster and more accurate")
     for name, p in points.iterrows():
@@ -442,14 +554,16 @@ def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame) -> plt.Fig
         ax.scatter(p["single_p50_ms"], p["rmse"], s=70, marker="D" if name == REFERENCE else "o", zorder=3,
                    facecolor=color(name) if passes else "white", edgecolor=color(name), linewidth=2)
         x, y, ha, leader = labels[name]
-        ax.annotate(SHORT[name], (p["single_p50_ms"], p["rmse"]), xytext=(x, y), fontsize=8.5, ha=ha, va="center",
+        ax.annotate(names[name], (p["single_p50_ms"], p["rmse"]), xytext=(x, y), fontsize=size, ha=ha, va="center",
                     fontweight="bold" if name == CHAMPION else "normal",
                     arrowprops=dict(arrowstyle="-", color=INK2, linewidth=0.8, shrinkA=2, shrinkB=6) if leader else None)
     ax.set_xscale("log")
+    ax.margins(x=0.25, y=0.12)
+    if blank:
+        return fig
+    ax.legend(loc="center right", fontsize=8.5)
     ax.set_xlabel("single-request latency, median ms (CPU, log scale)")
     ax.set_ylabel("test RMSE, log1p scale (lower is better)")
-    ax.legend(loc="center right", fontsize=8.5)
-    ax.margins(x=0.25, y=0.12)
     fig.text(0.5, -0.02, "Filled: the green label reaches 80/80, the champion rule. Dashed: the dummy. The reference "
              "predicts the sum directly and is never a candidate.", ha="center", fontsize=8, color=INK2)
     return fig
@@ -468,17 +582,35 @@ def main(features_path: Path) -> None:
     fig_boot, table = bootstrap(preds)
     print(table.round(4).to_string())
     fig_leak, shared = leakage(preds, features)
+    save(leakage(preds, features, blank=True)[0], OUT / "leakage_blank.png", transparent=True)
+    for fig, file in [(spider_scorecard(runs, blank=True), "spider_scorecard_blank"),
+                      (label_rates(runs, blank=True), "label_rates_blank"),
+                      (users(bench["users"], blank=True), "users_blank"),
+                      (accuracy_vs_latency(results, bench["latency"], blank=True), "accuracy_vs_latency_blank")]:
+        save(fig, OUT / f"{file}.png", transparent=True)
+    dummy, rule = dict(color=GRAY, linewidth=2, linestyle="--"), dict(color=INK, linewidth=1.2, linestyle=(0, (2, 2)))
+    for lines, file in [({ABBR[CHAMPION]: dict(color=COLOR[CHAMPION], linewidth=2),
+                          ABBR[RIVAL]: dict(color=COLOR[RIVAL], linewidth=2), ABBR[DUMMY]: dummy, "80% rule": rule},
+                         "spider_scorecard_blank"),
+                        ({"80% rule": dict(color=INK2, linewidth=1, linestyle="--")}, "label_rates_blank"),
+                        ({"Pareto front": dict(color=INK2, linewidth=1.5),
+                          ABBR[DUMMY]: dict(color=INK2, linewidth=1, linestyle="--")}, "accuracy_vs_latency_blank")]:
+        save(line_legend(lines), OUT / f"{file}_legend.png", transparent=True)
+    for name, file in [(CHAMPION, "champion"), (RIVAL, RIVAL), (REFERENCE, REFERENCE), (DUMMY, "other-models")]:
+        save(loss_legend(name), OUT / "learning-curves" / "legend" / f"{file}.png", transparent=True)
+    for column, _, higher, file in ERRORS:
+        save(error_metric(results, column, higher), OUT / "error-metrics" / f"{file}.png", transparent=True)
     print(f"test rows at coordinates seen in training: {shared:.1%}")
     for fig, file in [(spider_scorecard(runs), "spider_scorecard"), (spider_water_types(preds), "spider_water_types"),
                       (label_rates(runs), "label_rates"), (fig_boot, "bootstrap"),
                       (level_confusion(preds, units, runs), "level_confusion"), (fig_leak, "leakage"),
                       (metrics_errors(results), "metrics_errors"), (metrics_label_cost(results), "metrics_label_cost"),
-                      (learning_curves(results), "learning_curves"),
-                      (champion_learning_curves(results), "champion_learning_curves"),
+                      (learning_curves(results, OUT / "learning-curves"), "learning_curves"),
+                      (champion_learning_curves(results, OUT / "learning-curves" / "champion"),
+                       "champion_learning_curves"),
                       (users(bench["users"]), "users"),
                       (accuracy_vs_latency(results, bench["latency"]), "accuracy_vs_latency")]:
-        fig.savefig(OUT / f"{file}.png")
-        plt.close(fig)
+        save(fig, OUT / f"{file}.png")
     print(f"wrote {OUT}")
 
 

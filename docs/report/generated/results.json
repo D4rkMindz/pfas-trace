@@ -1,225 +1,78 @@
 {
   "rows": {
-    "all": 729166,
-    "fit": 526240,
-    "val": 57034,
-    "test": 145892,
-    "train_stations": 42168,
-    "test_stations": 10543
+    "all": 730636,
+    "fit": 524972,
+    "val": 58144,
+    "test": 147520,
+    "train_stations": 42164,
+    "val_stations": 4217,
+    "test_stations": 10542,
+    "test_rows_at_training_coordinates": 37157,
+    "test_share_at_training_coordinates": 0.2518777114967462
   },
-  "models": {
-    "Dummy (mean)": {
-      "rmse": 1.7765890548305063,
-      "mae": 1.3249045397058632,
-      "r2": -1.55307929570192e-05,
-      "rmse_ci": [
-        1.7207344246615999,
-        1.8349525122328392
-      ],
-      "mae_ci": [
-        1.2932740218233927,
-        1.3566151797318242
-      ],
-      "r2_ci": [
-        -0.001285843550937532,
-        -1.4429125210768676e-07
-      ]
-    },
-    "Gradient boosting": {
-      "rmse": 1.6559133848380114,
-      "mae": 1.125149668701261,
-      "r2": 0.1312236025503123,
-      "rmse_ci": [
-        1.6147835967105182,
-        1.6982052413051172
-      ],
-      "mae_ci": [
-        1.0971557158491738,
-        1.154873516265006
-      ],
-      "r2_ci": [
-        0.10303985533023807,
-        0.16106517478675839
-      ]
-    },
-    "Simple1DCNN": {
-      "rmse": 1.7273353248440557,
-      "mae": 1.154146100628018,
-      "r2": 0.05466423309057755,
-      "rmse_ci": [
-        1.681824159288083,
-        1.7749329422568931
-      ],
-      "mae_ci": [
-        1.123069328034153,
-        1.1883904533457927
-      ],
-      "r2_ci": [
-        0.015132534550700821,
-        0.09235240359467957
-      ]
-    },
-    "OptimizedCNN": {
-      "rmse": 1.4835997302698578,
-      "mae": 0.8986127766339825,
-      "r2": 0.30262516461581634,
-      "rmse_ci": [
-        1.448066410967917,
-        1.520703128708448
-      ],
-      "mae_ci": [
-        0.8705017904463107,
-        0.9287537270198022
-      ],
-      "r2_ci": [
-        0.27359177094057713,
-        0.3293035422232645
-      ]
-    }
+  "test_rows_per_matrix": {
+    "Surface water": 68776,
+    "Groundwater": 63265,
+    "Drinking water": 9243,
+    "Sediment": 2663,
+    "Wastewater": 2490,
+    "Biota": 685,
+    "Suspended matter": 308,
+    "Soil": 42,
+    "Unknown": 25,
+    "Rainwater": 23
   },
   "reference": {
     "Always 0": {
-      "rmse": 1.9985480453962083,
-      "mae": 0.9154095469282479,
-      "r2": -0.26549946810645975
+      "rmse": 2.0066342159207,
+      "mae": 0.9344411521790693,
+      "r2": -0.2769011537013497
     },
     "Station-mean ceiling": {
-      "rmse": 1.2211380687499607,
-      "mae": 0.6442557139587736,
-      "r2": 0.5275429634920258
+      "rmse": 1.2326387323958239,
+      "mae": 0.6560463155588088,
+      "r2": 0.5181715130110054
     }
   },
-  "optimized_cnn_detection": {
-    "auc": 0.839906144687804,
-    "test_zero_share": 0.7171880569188167,
-    "hgb_iterations": 200
-  },
-  "leakage": {
-    "shared_rows": 36865,
-    "shared_share": 0.2526869190908343,
-    "by_model": {
-      "Dummy (mean)": {
-        "shared": {
-          "rmse": 1.6023260394022834,
-          "mae": 1.1992836995373914,
-          "r2": -0.07148734069741902
-        },
-        "unseen": {
-          "rmse": 1.83176546975801,
-          "mae": 1.3673803692967967,
-          "r2": -0.005107287640581104
-        }
-      },
-      "Gradient boosting": {
-        "shared": {
-          "rmse": 1.3872826551193096,
-          "mae": 0.9226095169299111,
-          "r2": 0.1968157635820319
-        },
-        "unseen": {
-          "rmse": 1.7373735365895266,
-          "mae": 1.1936340138180743,
-          "r2": 0.09581126870592349
-        }
-      },
-      "Simple1DCNN": {
-        "shared": {
-          "rmse": 1.4867792763703955,
-          "mae": 0.9702796124638331,
-          "r2": 0.07747475091856149
-        },
-        "unseen": {
-          "rmse": 1.8014213178498468,
-          "mae": 1.2163163711680924,
-          "r2": 0.027917148864833652
-        }
-      },
-      "OptimizedCNN": {
-        "shared": {
-          "rmse": 1.2358552562549463,
-          "mae": 0.5660082513174626,
-          "r2": 0.3625876386890815
-        },
-        "unseen": {
-          "rmse": 1.5584847176750363,
-          "mae": 1.0110754310754833,
-          "r2": 0.27242497657768694
-        }
-      }
-    }
-  },
-  "per_matrix": {
-    "Surface water": {
-      "rows": 66246.0,
-      "Dummy (mean)": 1.8988801841110845,
-      "Gradient boosting": 1.7440906798712228,
-      "Simple1DCNN": 1.8015581619132321,
-      "OptimizedCNN": 1.6486821755248382
+  "panel": {
+    "substance_rows": 19329464,
+    "substances": 169,
+    "chemicals_in_fit": 132,
+    "fit_rows_without_known_panel": 0.045208125385734856,
+    "rows_without_known_panel_by_dataset": {
+      "France - ICPE": 32398,
+      "Ozon l'eau saine": 212
     },
-    "Groundwater": {
-      "rows": 63746.0,
-      "Dummy (mean)": 1.2248569614348002,
-      "Gradient boosting": 1.1860515917050947,
-      "Simple1DCNN": 1.3009250732545417,
-      "OptimizedCNN": 1.0155807720967187
-    },
-    "Drinking water": {
-      "rows": 9798.0,
-      "Dummy (mean)": 1.1875606615340704,
-      "Gradient boosting": 1.1258934661615043,
-      "Simple1DCNN": 1.2406850204728548,
-      "OptimizedCNN": 0.9481525137356973
-    },
-    "Wastewater": {
-      "rows": 2713.0,
-      "Dummy (mean)": 4.255417100935343,
-      "Gradient boosting": 3.6757840507154387,
-      "Simple1DCNN": 3.6670328139769572,
-      "OptimizedCNN": 3.0811539981307368
-    },
-    "Sediment": {
-      "rows": 2592.0,
-      "Dummy (mean)": 3.8588412957945595,
-      "Gradient boosting": 3.7819036646015363,
-      "Simple1DCNN": 3.8088757419832238,
-      "OptimizedCNN": 3.398114052299232
-    },
-    "Biota": {
-      "rows": 621.0,
-      "Dummy (mean)": 5.631002474934475,
-      "Gradient boosting": 5.633153884999985,
-      "Simple1DCNN": 5.642170175363838,
-      "OptimizedCNN": 3.858979878402825
-    },
-    "Suspended matter": {
-      "rows": 106.0,
-      "Dummy (mean)": 3.9550644333730545,
-      "Gradient boosting": 3.890322642307855,
-      "Simple1DCNN": 3.9339622447769496,
-      "OptimizedCNN": 3.463702315214287
+    "chemicals_never_detected_in_fit": 33,
+    "chemicals_with_detection_model": 50,
+    "panel_size_median": 28.0,
+    "substance_sum_matches_pfas_sum": 0.9997988054243152,
+    "substance_sum_mismatches_by_dataset": {
+      "Ozon l'eau saine": 147
     }
   },
   "data": {
-    "stations": 52711,
-    "locations": 39001,
-    "zero_share": 0.7129336803965078,
+    "stations": 52706,
+    "locations": 38991,
+    "location_ids": 38991,
+    "zero_share": 0.7125422234874821,
     "date_min": "2010-01-04",
-    "date_max": "2026-09-16",
+    "date_max": "2026-10-27",
     "rows_per_station_median": 4.0,
     "rows_per_station_max": 1012,
     "pfas_sum_max": 509000000.0,
-    "pfas_sum_p99": 1800.0,
+    "pfas_sum_p99": 1890.0,
     "by_matrix": {
       "Surface water": {
         "rows": 339469,
-        "zero": 0.5247784039190618,
-        "mean_log": 1.4086464268053331,
+        "zero": 0.5247842954732244,
+        "mean_log": 1.4086431354403588,
         "unit": "ng/l"
       },
       "Groundwater": {
-        "rows": 313275,
-        "zero": 0.9073721171494693,
-        "mean_log": 0.2860487599935705,
+        "rows": 314745,
+        "zero": 0.9055457592654371,
+        "mean_log": 0.2986214795994137,
         "unit": "ng/l"
       },
       "Drinking water": {
@@ -231,7 +84,7 @@
       "Sediment": {
         "rows": 13416,
         "zero": 0.7994931425163984,
-        "mean_log": 1.7460767076141135,
+        "mean_log": 1.7461218820368734,
         "unit": "ng/kg dw"
       },
       "Wastewater": {
@@ -242,8 +95,8 @@
       },
       "Biota": {
         "rows": 3183,
-        "zero": 0.3038014451775055,
-        "mean_log": 5.375751770945938,
+        "zero": 0.3041156142004398,
+        "mean_log": 5.3750879468967545,
         "unit": "ng/kg fw"
       },
       "Suspended matter": {
@@ -272,16 +125,16 @@
       }
     },
     "spearman_top": {
-      "presumptive_distance_min": -0.171,
-      "presumptive_count_0_5km": 0.155,
-      "waste_management_site_distance_min": -0.154,
-      "finishing_of_textiles_distance_min": -0.15,
-      "sewerage_distance_min": -0.148,
-      "manufacture_of_refined_petroleum_products_distance_min": -0.141,
-      "presumptive_count_5_25km": 0.14,
+      "presumptive_distance_min": -0.17,
+      "presumptive_density_2km": 0.168,
+      "waste_management_site_distance_min": -0.153,
+      "waste_management_site_density_2km": 0.151,
+      "finishing_of_textiles_distance_min": -0.149,
+      "sewerage_distance_min": -0.147,
+      "manufacture_of_refined_petroleum_products_distance_min": -0.14,
+      "presumptive_count_5_25km": 0.139,
       "treatment_and_coating_of_metals_distance_min": -0.136,
-      "waste_management_site_count_5_25km": 0.136,
-      "treatment_and_coating_of_metals_count_25_50km": 0.132
+      "waste_management_site_count_5_25km": 0.136
     },
     "per_year": {
       "2010": {
@@ -293,8 +146,8 @@
         "nonzero_share": 0.028388221378322854
       },
       "2012": {
-        "rows": 15615,
-        "nonzero_share": 0.02638488632724944
+        "rows": 15614,
+        "nonzero_share": 0.026386576149609323
       },
       "2013": {
         "rows": 16310,
@@ -302,19 +155,19 @@
       },
       "2014": {
         "rows": 40680,
-        "nonzero_share": 0.13999508357915438
+        "nonzero_share": 0.1400196656833825
       },
       "2015": {
         "rows": 44327,
-        "nonzero_share": 0.20617231033004715
+        "nonzero_share": 0.20619486994382658
       },
       "2016": {
         "rows": 50737,
         "nonzero_share": 0.25519837593866407
       },
       "2017": {
-        "rows": 51345,
-        "nonzero_share": 0.28281234784302267
+        "rows": 51344,
+        "nonzero_share": 0.28279837955749454
       },
       "2018": {
         "rows": 56382,
@@ -325,33 +178,199 @@
         "nonzero_share": 0.30510989337078875
       },
       "2020": {
-        "rows": 48482,
-        "nonzero_share": 0.30473165298461286
+        "rows": 48495,
+        "nonzero_share": 0.30460872254871635
       },
       "2021": {
-        "rows": 53919,
-        "nonzero_share": 0.30985366939297837
+        "rows": 53932,
+        "nonzero_share": 0.30977898093896017
       },
       "2022": {
-        "rows": 53496,
-        "nonzero_share": 0.3300994466876028
+        "rows": 53503,
+        "nonzero_share": 0.3300562585275592
       },
       "2023": {
-        "rows": 58635,
-        "nonzero_share": 0.37668627952588046
+        "rows": 58517,
+        "nonzero_share": 0.37527556094810055
       },
       "2024": {
-        "rows": 79084,
-        "nonzero_share": 0.4060492640736432
+        "rows": 79151,
+        "nonzero_share": 0.4056929160718121
       },
       "2025": {
-        "rows": 56870,
-        "nonzero_share": 0.37705292772991034
+        "rows": 57079,
+        "nonzero_share": 0.3771089192172252
       },
       "2026": {
-        "rows": 21849,
-        "nonzero_share": 0.4355348070849924
+        "rows": 23130,
+        "nonzero_share": 0.44405533938607866
       }
+    },
+    "panel_size_median_per_year": {
+      "2010": 14.0,
+      "2011": 14.0,
+      "2012": 16.0,
+      "2013": 18.0,
+      "2014": 22.0,
+      "2015": 21.0,
+      "2016": 26.0,
+      "2017": 29.0,
+      "2018": 27.0,
+      "2019": 31.0,
+      "2020": 30.0,
+      "2021": 30.0,
+      "2022": 33.0,
+      "2023": 33.0,
+      "2024": 32.0,
+      "2025": 30.0,
+      "2026": 38.0
+    },
+    "pfos_detected_share_per_year": {
+      "2010": {
+        "analysed": 19,
+        "detected_share": 0.0
+      },
+      "2011": {
+        "analysed": 679,
+        "detected_share": 0.1723122238586156
+      },
+      "2013": {
+        "analysed": 46,
+        "detected_share": 0.0
+      },
+      "2014": {
+        "analysed": 6105,
+        "detected_share": 0.011793611793611793
+      },
+      "2015": {
+        "analysed": 8020,
+        "detected_share": 0.038403990024937655
+      },
+      "2016": {
+        "analysed": 16014,
+        "detected_share": 0.19195703759210692
+      },
+      "2017": {
+        "analysed": 18988,
+        "detected_share": 0.19880977459448074
+      },
+      "2018": {
+        "analysed": 19542,
+        "detected_share": 0.19685804932964895
+      },
+      "2019": {
+        "analysed": 18435,
+        "detected_share": 0.2694873881204231
+      },
+      "2020": {
+        "analysed": 19284,
+        "detected_share": 0.241547396805642
+      },
+      "2021": {
+        "analysed": 23057,
+        "detected_share": 0.2208006245391855
+      },
+      "2022": {
+        "analysed": 21369,
+        "detected_share": 0.3418971407178623
+      },
+      "2023": {
+        "analysed": 22906,
+        "detected_share": 0.3344538548851829
+      },
+      "2024": {
+        "analysed": 33564,
+        "detected_share": 0.33643189131212015
+      },
+      "2025": {
+        "analysed": 27663,
+        "detected_share": 0.2715902107508224
+      },
+      "2026": {
+        "analysed": 14582,
+        "detected_share": 0.23652448223837608
+      }
+    },
+    "coordinates_with_several_names": 6908,
+    "names_with_several_coordinates": 246,
+    "repeated_rows": 44341,
+    "repeated_rows_with_other_result": 31379,
+    "detected_by_distance": {
+      "Surface water": {
+        "<2": 61.4,
+        "2-5": 57.2,
+        "5-10": 51.5,
+        "10-25": 42.0,
+        ">25": 31.5
+      },
+      "Groundwater": {
+        "<2": 15.8,
+        "2-5": 12.4,
+        "5-10": 9.8,
+        "10-25": 7.8,
+        ">25": 6.7
+      },
+      "Drinking water": {
+        "<2": 28.5,
+        "2-5": 19.2,
+        "5-10": 12.9,
+        "10-25": 8.4,
+        ">25": 8.8
+      },
+      "Wastewater": {
+        "<2": 65.4,
+        "2-5": 60.4,
+        "5-10": 73.7,
+        "10-25": 67.8,
+        ">25": 73.3
+      },
+      "rows_per_band": {
+        "<2": 64763,
+        "2-5": 120773,
+        "5-10": 171315,
+        "10-25": 293955,
+        ">25": 79830
+      }
+    }
+  },
+  "raw": {
+    "rows": 1334595,
+    "france_rows": 1103145,
+    "latest_sample": "2026-10-27",
+    "france_by_category": {
+      "Measurement": 1101607,
+      "Presumptive": 1506,
+      "Known PFAS user": 27,
+      "PFAS production facility": 5
+    },
+    "measurements_by_dataset": {
+      "france_eaurob": 404677,
+      "france_naiades": 343418,
+      "france_ades": 319123,
+      "France - ICPE": 32484,
+      "Rhine Aquifer": 1012,
+      "ANSES": 450
+    },
+    "producer_operators": 4,
+    "source_sites_with_coordinates": 1538,
+    "without_coordinates": 358304,
+    "without_coordinates_by_dataset": {
+      "france_eaurob": 357685,
+      "ANSES": 450,
+      "Radio France - Drinking water": 89
+    },
+    "without_date": 142,
+    "outside_mainland": 12525,
+    "negative_pfas_sum": 0,
+    "measurements_after_2026_08_31_by_dataset": {
+      "france_ades": 889
+    },
+    "recalculation_matches": 49999,
+    "recalculation_mismatches_by_dataset": {
+      "CampagneNationale2018_PFAS": 1
+    },
+    "largest_10_datasets": {
+      "France - ICPE": 10
     }
   }
 }

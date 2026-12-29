@@ -1,0 +1,248 @@
+{
+  "split": {
+    "matrix + year": {
+      "rmse": 1.5594877741914057,
+      "mae": 1.0485810923610606,
+      "r2": 0.22876842528830343
+    },
+    "sources only": {
+      "rmse": 1.656740536149091,
+      "mae": 1.12016814391248,
+      "r2": 0.12957801944100789
+    },
+    "sources + matrix + year": {
+      "rmse": 1.3645693083093062,
+      "mae": 0.8452206032055595,
+      "r2": 0.4095106750786912
+    }
+  },
+  "per_group": {
+    "airport": {
+      "rmse": 1.5424905168398975,
+      "mae": 1.0170636566761964,
+      "r2": 0.24548850936218813
+    },
+    "finishing_of_textiles": {
+      "rmse": 1.5236245999977542,
+      "mae": 0.9829022052318331,
+      "r2": 0.2638322214317135
+    },
+    "firefighting_incident_training": {
+      "rmse": 1.5513655920554856,
+      "mae": 1.0295213899002222,
+      "r2": 0.2367810189187266
+    },
+    "industrial_site": {
+      "rmse": 1.544400868761297,
+      "mae": 1.0213607493761083,
+      "r2": 0.24361844918916464
+    },
+    "manufacture_of_articles_of_paper_and_paperboard": {
+      "rmse": 1.5623040041388054,
+      "mae": 1.0434270869720457,
+      "r2": 0.22598042446504463
+    },
+    "manufacture_of_other_fabricated_metal_products": {
+      "rmse": 1.5316900864274379,
+      "mae": 1.0147719870063645,
+      "r2": 0.25601761041571525
+    },
+    "manufacture_of_other_organic_basic_chemicals": {
+      "rmse": 1.537543795071868,
+      "mae": 1.0185372989300552,
+      "r2": 0.2503201418323985
+    },
+    "manufacture_of_plastics_in_primary_forms": {
+      "rmse": 1.5260506367094115,
+      "mae": 1.0037007427929363,
+      "r2": 0.2614859847815657
+    },
+    "manufacture_of_pulp_paper_and_paperboard": {
+      "rmse": 1.5488888930035603,
+      "mae": 1.029138496239778,
+      "r2": 0.23921597669746675
+    },
+    "manufacture_of_refined_petroleum_products": {
+      "rmse": 1.5241008983018878,
+      "mae": 1.0024497417495417,
+      "r2": 0.263371884587141
+    },
+    "manufacture_of_rubber_and_plastic_products": {
+      "rmse": 1.552497423022861,
+      "mae": 1.035350132313344,
+      "r2": 0.2356669681799014
+    },
+    "military_site": {
+      "rmse": 1.5553578424578685,
+      "mae": 1.0380601446208872,
+      "r2": 0.23284786248953737
+    },
+    "presumptive": {
+      "rmse": 1.50194356043732,
+      "mae": 0.9816105357496221,
+      "r2": 0.28463435573051143
+    },
+    "producer": {
+      "rmse": 1.5220319667606423,
+      "mae": 0.9975397607173744,
+      "r2": 0.2653704382577815
+    },
+    "sewerage": {
+      "rmse": 1.5021349085363749,
+      "mae": 0.9826886023365876,
+      "r2": 0.2844520684871156
+    },
+    "treatment_and_coating_of_metals": {
+      "rmse": 1.5157707011973858,
+      "mae": 0.9920732495031658,
+      "r2": 0.27140217719220106
+    },
+    "treatment_and_disposal_of_hazardous_waste": {
+      "rmse": 1.5381904236238066,
+      "mae": 1.0167300181344803,
+      "r2": 0.24968943935903776
+    },
+    "treatment_and_disposal_of_non_hazardous_waste": {
+      "rmse": 1.518167648786897,
+      "mae": 0.9974636471306556,
+      "r2": 0.26909603467654963
+    },
+    "user": {
+      "rmse": 1.5276014804970799,
+      "mae": 0.9996098935444621,
+      "r2": 0.2599841973457335
+    },
+    "waste_management_site": {
+      "rmse": 1.5117382793300436,
+      "mae": 0.9945056569501844,
+      "r2": 0.27527361470617184
+    }
+  },
+  "per_suffix": {
+    "distance_min": {
+      "rmse": 1.3679577510466305,
+      "mae": 0.8506369174861851,
+      "r2": 0.40657447615725495
+    },
+    "count_0_1km": {
+      "rmse": 1.5504172592414178,
+      "mae": 1.04231181511838,
+      "r2": 0.2377138285500262
+    },
+    "count_1_2km": {
+      "rmse": 1.559543939212431,
+      "mae": 1.0444831102067653,
+      "r2": 0.22871287240953897
+    },
+    "count_2_5km": {
+      "rmse": 1.5408772308372674,
+      "mae": 1.0266590500202444,
+      "r2": 0.2470659664138284
+    },
+    "count_5_25km": {
+      "rmse": 1.4628005053675117,
+      "mae": 0.9446484430006235,
+      "r2": 0.3214356235052853
+    },
+    "count_25_50km": {
+      "rmse": 1.447281111165357,
+      "mae": 0.9312684517980421,
+      "r2": 0.33575752844488316
+    },
+    "density_2km": {
+      "rmse": 1.5242170283080263,
+      "mae": 1.0066816224272503,
+      "r2": 0.2632596244517019
+    }
+  },
+  "permutation": {
+    "all source features": 0.33321154907950196,
+    "matrix": 0.4655216965253924,
+    "year": 0.1692723071003992,
+    "type distance_min": 0.24523024760274273,
+    "type count_0_1km": 0.0012846265180696352,
+    "type count_1_2km": -0.0003779715742611896,
+    "type count_2_5km": 0.001514252136065375,
+    "type count_5_25km": 0.011380343983672455,
+    "type count_25_50km": 0.04105836599814805,
+    "type density_2km": 0.011667017474125352,
+    "group airport": 0.00927450713610889,
+    "group finishing_of_textiles": 0.04905888426551382,
+    "group firefighting_incident_training": 0.04291975827729947,
+    "group industrial_site": 0.011433186659176217,
+    "group manufacture_of_articles_of_paper_and_paperboard": 0.011341423352082325,
+    "group manufacture_of_other_fabricated_metal_products": 0.024481418917741065,
+    "group manufacture_of_other_organic_basic_chemicals": 0.012496218174137338,
+    "group manufacture_of_plastics_in_primary_forms": 0.029947561111556647,
+    "group manufacture_of_pulp_paper_and_paperboard": 0.008194964564782081,
+    "group manufacture_of_refined_petroleum_products": 0.014377669436724657,
+    "group manufacture_of_rubber_and_plastic_products": 0.00864666162594411,
+    "group military_site": 0.014603476453653638,
+    "group presumptive": 0.02242731825494008,
+    "group producer": 0.04117866543899481,
+    "group sewerage": 0.021805976300466174,
+    "group treatment_and_coating_of_metals": 0.006797443368805685,
+    "group treatment_and_disposal_of_hazardous_waste": 0.004637757911323925,
+    "group treatment_and_disposal_of_non_hazardous_waste": 0.018639296600934847,
+    "group user": 0.011614879749178334,
+    "group waste_management_site": 0.012588448222189111
+  },
+  "cv": {
+    "station": {
+      "matrix + year": {
+        "rmse": 1.5584083558123085,
+        "mae": 1.0457984177735882,
+        "r2": 0.22717320619776737,
+        "r2_fold_sd": 0.009903227437717991
+      },
+      "sources + matrix + year": {
+        "rmse": 1.3597703935523004,
+        "mae": 0.8409597701973771,
+        "r2": 0.41162962653202206,
+        "r2_fold_sd": 0.007318797375602791
+      }
+    },
+    "location": {
+      "matrix + year": {
+        "rmse": 1.5587841482701867,
+        "mae": 1.0460793518550433,
+        "r2": 0.22680044446902858,
+        "r2_fold_sd": 0.0030699057937372677
+      },
+      "sources + matrix + year": {
+        "rmse": 1.3712635141915386,
+        "mae": 0.8487578255904479,
+        "r2": 0.4016414849013802,
+        "r2_fold_sd": 0.009647284329077575
+      }
+    },
+    "10 km block": {
+      "matrix + year": {
+        "rmse": 1.5584360053543613,
+        "mae": 1.0457921670858332,
+        "r2": 0.22714578270967456,
+        "r2_fold_sd": 0.00918564171811647
+      },
+      "sources + matrix + year": {
+        "rmse": 1.3822481743665738,
+        "mae": 0.8599407889333844,
+        "r2": 0.3920166523023827,
+        "r2_fold_sd": 0.009553436180291737
+      }
+    },
+    "50 km block": {
+      "matrix + year": {
+        "rmse": 1.564704016378693,
+        "mae": 1.0502916091290098,
+        "r2": 0.22091645983345354,
+        "r2_fold_sd": 0.041422130610097495
+      },
+      "sources + matrix + year": {
+        "rmse": 1.4325674944086244,
+        "mae": 0.9023062635789328,
+        "r2": 0.3469449087985629,
+        "r2_fold_sd": 0.03925422102700741
+      }
+    }
+  }
+}

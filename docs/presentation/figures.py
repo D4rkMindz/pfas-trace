@@ -17,8 +17,12 @@ Reads the v6 runs, their `evaluation/test_predictions.parquet`, the champion mod
 `make presentation` runs it and exports the draw.io diagrams next to the figures:
 
     uv run python docs/presentation/figures.py --features data/features.parquet
+
+With `--report` it writes print-sized copies of the report's result figures to docs/report/figures/ instead,
+without the slide footnotes (the report's captions carry them), and prints a station bootstrap of the label rates.
 """
 import argparse
+import json
 import tempfile
 from pathlib import Path
 
@@ -35,6 +39,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch
 from matplotlib.textpath import TextPath
 from matplotlib.transforms import Affine2D, ScaledTranslation
+from sklearn.isotonic import IsotonicRegression
 
 from pfas_trace.api.snapshot import WATER_THRESHOLDS, WATER_UNIT
 from pfas_trace.api.story import levels
@@ -44,6 +49,11 @@ from pfas_trace.model.analysis import paired_station_bootstrap
 from pfas_trace.model.chemicals import MIN_RATE
 
 OUT = Path(__file__).parent / "figures"
+REPORT = Path(__file__).parents[1] / "report" / "figures"
+# Report figure sizes in inches: printed at the text width (6.3 in), their 8-10 pt text stays at 7 pt or more.
+REPORT_SIZES = {"label_rates": (6.2, 4.0), "bootstrap": (6.8, 3.0), "leakage": (5.6, 3.4),
+                "learning_curves": (7.2, 4.4), "champion_learning_curves": (7.2, 5.6),
+                "level_confusion": (4.8, 4.0), "accuracy_vs_latency": (6.6, 4.2)}
 BENCHMARK = "v6"
 CHAMPION, RIVAL = "hist-gradient-boosting-per-chemical", "optimized-source-transformer-per-chemical"
 DUMMY, REFERENCE = "dummy-per-chemical", "hist-gradient-boosting+matrix+year"
@@ -94,7 +104,8 @@ def losses(ax: plt.Axes, name: str, train: np.ndarray | pd.Series, val: np.ndarr
     x_train = train.index if isinstance(train, pd.Series) else np.arange(len(train))
     x_val = val.index if isinstance(val, pd.Series) else np.arange(len(val))
     c = COLOR.get(name)
-    ax.plot(x_train, np.asarray(train), color=c or GRAY, alpha=0.45 if c else 1, linewidth=2, label="train")
+    ax.plot(x_train, np.asarray(train), color=c or GRAY, alpha=0.45 if c else 1, linewidth=2, linestyle=(0, (3, 1.5)),
+            label="train")
     ax.plot(x_val, np.asarray(val), color=c or INK, linewidth=2, label="validation")
 
 
@@ -213,7 +224,7 @@ BLANK_RATE_LABELS = {DUMMY: (0.672, 0.810, "left", False), REFERENCE: (0.759, 0.
                      "facility-transformer-per-chemical": (0.744, 0.7898, "right", False)}
 
 
-def label_rates(runs: pd.DataFrame, blank: bool = False) -> plt.Figure:
+def label_rates(runs: pd.DataFrame, blank: bool = False, intervals: pd.DataFrame | None = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(8, 5.2))
     ax.add_patch(plt.Rectangle((MIN_RATE, MIN_RATE), 1, 1, color=COLOR[CHAMPION], alpha=0.06, linewidth=0))
     ax.axvline(MIN_RATE, color=INK2, linewidth=1, linestyle="--")
@@ -227,6 +238,11 @@ def label_rates(runs: pd.DataFrame, blank: bool = False) -> plt.Figure:
               "facility-transformer-per-chemical": (0.745, 0.7898, "right", False)}
     for name, r in runs.iterrows():
         passes = r["label_ok"] == 1 and r["val_label_ok"] == 1
+        if intervals is not None and name in intervals.index:  # 95% intervals over resampled test stations
+            i = intervals.loc[name]
+            ax.errorbar(r["green_ok"], r["pfas_ok"], xerr=[[r["green_ok"] - i["green_low"]], [i["green_high"] - r["green_ok"]]],
+                        yerr=[[r["pfas_ok"] - i["pfas_low"]], [i["pfas_high"] - r["pfas_ok"]]],
+                        fmt="none", ecolor=color(name), alpha=0.45, linewidth=1, zorder=2)
         ax.scatter(r["green_ok"], r["pfas_ok"], s=70, marker="D" if name == REFERENCE else "o", zorder=3,
                    facecolor=color(name) if passes else "white", edgecolor=color(name), linewidth=2)
         x, y, ha, leader = (BLANK_RATE_LABELS if blank else labels)[name]
@@ -532,7 +548,7 @@ def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame, blank: boo
     front = pareto_front(points, "single_p50_ms", "rmse")
     # (x, y, ha, leader line) in data coordinates; the CNNs and the transformers sit close together near 0.5 ms.
     labels = {REFERENCE: (45, 1.355, "left", False), CHAMPION: (300, 1.485, "right", False),
-              RIVAL: (0.9, 1.40, "left", True), "simple-cnn-per-chemical": (0.3, 1.60, "center", True),
+              RIVAL: (0.6, 1.36, "left", True), "simple-cnn-per-chemical": (0.3, 1.60, "center", True),
               "optimized-cnn-per-chemical": (0.1, 1.49, "center", True),
               "source-transformer-per-chemical": (1.6, 1.51, "left", True),
               "facility-transformer-per-chemical": (1.2, 1.61, "left", True)}
@@ -569,7 +585,123 @@ def accuracy_vs_latency(results: pd.DataFrame, latency: pd.DataFrame, blank: boo
     return fig
 
 
-def main(features_path: Path) -> None:
+def label_bootstrap(preds: dict[str, pd.DataFrame], n_boot: int = 1000, seed: int = 42) -> pd.DataFrame:
+    """Both rates of every model's green label with 95% intervals over resampled test stations, and the paired
+    difference of each rate to the champion's (as paired_station_bootstrap for the RMSE)."""
+    ref = preds[CHAMPION]
+    codes, uniques = pd.factorize(ref["name"])
+    rng = np.random.default_rng(seed)
+    draws = np.stack([np.bincount(rng.integers(0, len(uniques), len(uniques)), minlength=len(uniques))
+                      for _ in range(n_boot)])
+    detected = ref["y_true"].to_numpy() > 0
+
+    def rates(p: pd.DataFrame) -> dict[str, np.ndarray]:  # per resample: green shown green, PFAS not shown green
+        right = p["present"].to_numpy(bool) == detected
+        return {kind: (draws @ np.bincount(codes, weights=right & rows, minlength=len(uniques)))
+                / (draws @ np.bincount(codes, weights=rows, minlength=len(uniques)))
+                for kind, rows in (("green", ~detected), ("pfas", detected))}
+
+    champion = rates(ref)
+    table = []
+    for name, p in preds.items():
+        r, right = rates(p), p["present"].to_numpy(bool) == detected
+        row = {"name": name}
+        for kind, mask in (("green", ~detected), ("pfas", detected)):
+            diff = r[kind] - champion[kind]
+            row |= {kind: right[mask].mean(), f"{kind}_low": np.quantile(r[kind], 0.025),
+                    f"{kind}_high": np.quantile(r[kind], 0.975),
+                    f"{kind}_diff_low": np.quantile(diff, 0.025), f"{kind}_diff_high": np.quantile(diff, 0.975)}
+        table.append(row)
+    return pd.DataFrame(table).set_index("name")
+
+
+def calibration(p: pd.DataFrame) -> pd.DataFrame:
+    """Mean measured against mean predicted log1p value per decile of a model's test predictions."""
+    deciles = pd.qcut(p["y_pred"], 10, duplicates="drop")
+    return p.groupby(deciles, observed=True).agg(predicted=("y_pred", "mean"), measured=("y_true", "mean"),
+                                                 rows=("y_true", "size")).reset_index(drop=True)
+
+
+def recalibration(results: pd.DataFrame, preds: dict[str, pd.DataFrame], features_path: Path) -> dict:
+    """The champion's served sum mapped through an isotonic regression fitted on its validation predictions (the
+    model is not retrained): test metrics and calibration before and after."""
+    model = mlflow.sklearn.load_model(
+        f"models:/{MlflowClient().get_run(results.at[CHAMPION, 'run_id']).outputs.model_outputs[-1].model_id}")
+    df = pd.read_parquet(features_path)
+    matrices = sorted(df["matrix"].astype(str).unique())
+    names = list(next(p for trio in model.parts_ for p in trio if not isinstance(p, float)).feature_names_in_)
+
+    def inputs(frame: pd.DataFrame) -> pd.DataFrame:  # as 01_Baseline.ipynb
+        X = frame[[n for n in names if n not in ("matrix", "year")]].astype(np.float64)
+        X = X.assign(matrix=pd.Categorical(frame["matrix"].astype(str), categories=matrices),
+                     year=frame["year"].to_numpy(dtype=np.float64))
+        return X[names]
+
+    _, val, test = preprocessing.train_val_test(df)
+    p = preds[CHAMPION]
+    # The loaded model must give the logged test predictions; the log keeps another row order, so match on keys.
+    keys = ["name", "date", "matrix", "pfas_sum"]
+
+    def keyed(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.assign(date=pd.to_datetime(frame["date"], utc=True), matrix=frame["matrix"].astype(str)).drop_duplicates(
+            keys, keep=False)
+
+    matched = keyed(p.head(3000)[keys + ["y_pred"]]).merge(keyed(test), on=keys)
+    assert len(matched) > 1000 and np.allclose(model.predict(inputs(matched)), matched["y_pred"], atol=1e-5), \
+        "the registered model does not reproduce the logged test predictions"
+    iso = IsotonicRegression(out_of_bounds="clip").fit(model.predict(inputs(val)), preprocessing.log_target(val))
+    y, before = p["y_true"].to_numpy(float), p["y_pred"].to_numpy(float)
+    after = iso.predict(before)
+    score = lambda q: {"rmse": rmse(y, q), "mae": float(np.mean(np.abs(q - y))),
+                       "r2": float(1 - np.sum((q - y) ** 2) / np.sum((y - y.mean()) ** 2)), "mean": float(q.mean())}
+    return {"measured_mean": float(y.mean()), "before": score(before), "after": score(after),
+            "deciles_after": calibration(p.assign(y_pred=after)).round(3).to_dict(orient="list")}
+
+
+def report(runs: pd.DataFrame, preds: dict[str, pd.DataFrame], features: pd.DataFrame, units: pd.Series,
+           bench: dict[str, pd.DataFrame], features_path: Path) -> None:
+    """The report's result figures at print size; the label rates with their intervals, the calibration and the
+    recalibrated champion in docs/report/generated/."""
+    results = bench["accuracy_and_training"]
+    generated = REPORT.parent / "generated"
+    intervals = label_bootstrap(preds)
+    intervals.round(4).to_csv(generated / "label_bootstrap.csv")
+    checks = {name: calibration(preds[name]).round(3).to_dict(orient="list") for name in (CHAMPION, REFERENCE)}
+    checks["recalibrated champion"] = recalibration(results, preds, features_path)
+    p = preds[CHAMPION]  # the served label by period: the map serves the latest years
+    late = pd.to_datetime(p["date"], utc=True).dt.year.to_numpy() >= 2025
+    detected, green = (p["pfas_sum"] > 0).to_numpy(), ~p["present"].astype(bool).to_numpy()
+    checks["champion label by period"] = {
+        name: {"rows": int(m.sum()), "green": float(green[m & ~detected].mean()), "pfas": float((~green)[m & detected].mean())}
+        for name, m in (("up to 2024", ~late), ("2025-2026", late))}
+    checks["r2 within matrix"] = {  # without the differences between matrices, which the pooled R2 includes
+        name: {m: round(1 - ((g["y_true"] - g["y_pred"]) ** 2).sum() / ((g["y_true"] - g["y_true"].mean()) ** 2).sum(), 3)
+               for m, g in preds[name].groupby("matrix") if len(g) >= 1000} for name in (CHAMPION, REFERENCE)}
+    deciles = pd.qcut(p["p_present"], 10, labels=False, duplicates="drop")  # the map's detection probability
+    checks["champion detection probability"] = {
+        "predicted": p.groupby(deciles)["p_present"].mean().round(3).tolist(),
+        "observed": pd.Series(detected).groupby(deciles.to_numpy()).mean().round(3).tolist()}
+    (generated / "calibration.json").write_text(json.dumps(checks, indent=2))
+    print(json.dumps(checks["recalibrated champion"], indent=2))
+    for fig, file in [(label_rates(runs, intervals=intervals), "label_rates"), (bootstrap(preds)[0], "bootstrap"),
+                      (leakage(preds, features)[0], "leakage"), (learning_curves(results), "learning_curves"),
+                      (champion_learning_curves(results), "champion_learning_curves"),
+                      (level_confusion(preds, units, runs), "level_confusion"),
+                      (accuracy_vs_latency(results, bench["latency"]), "accuracy_vs_latency")]:
+        for text in list(fig.texts):  # the slide footnotes: the report's captions say it
+            text.remove()
+        if file == "leakage":  # room above the top row for the legend
+            fig.axes[0].set_ylim(-0.6, len(fig.axes[0].get_yticks()) + 0.9)
+        if file == "champion_learning_curves":  # shorter titles; the caption names the losses
+            for ax in fig.axes:
+                ax.set_title(ax.get_title(loc="left").split(" (")[0], loc="left", fontsize=8.5)
+        fig.set_size_inches(REPORT_SIZES[file])
+        fig.tight_layout()
+        save(fig, REPORT / f"{file}.png")
+    print(f"wrote {REPORT}")
+
+
+def main(features_path: Path, for_report: bool = False) -> None:
     OUT.mkdir(exist_ok=True)
     runs, preds = load_runs()
     runs = runs.rename(columns=lambda c: c.removeprefix("metrics."))
@@ -579,6 +711,8 @@ def main(features_path: Path) -> None:
     bench = load_benchmark()
     results = bench["accuracy_and_training"]
     assert set(results.index) == set(SHORT), "the benchmark tables name other models than the runs"
+    if for_report:
+        return report(runs, preds, features, units, bench, features_path)
     fig_boot, table = bootstrap(preds)
     print(table.round(4).to_string())
     fig_leak, shared = leakage(preds, features)
@@ -617,4 +751,6 @@ def main(features_path: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--features", type=Path, default=Path("data/features.parquet"))
-    main(parser.parse_args().features)
+    parser.add_argument("--report", action="store_true", help="write the report's figures to docs/report/figures")
+    args = parser.parse_args()
+    main(args.features, args.report)

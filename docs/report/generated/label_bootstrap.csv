@@ -1,0 +1,9 @@
+name,green,green_low,green_high,green_diff_low,green_diff_high,pfas,pfas_low,pfas_high,pfas_diff_low,pfas_diff_high
+dummy-per-chemical,0.6684,0.6494,0.6868,-0.1598,-0.125,0.81,0.793,0.8254,-0.0146,0.0135
+hist-gradient-boosting+matrix+year,0.7553,0.7396,0.7696,-0.0662,-0.0439,0.8444,0.828,0.8603,0.0224,0.0448
+hist-gradient-boosting-per-chemical,0.8103,0.7988,0.8216,0.0,0.0,0.8113,0.794,0.8289,0.0,0.0
+simple-cnn-per-chemical,0.7581,0.7439,0.7714,-0.0625,-0.0427,0.8072,0.79,0.825,-0.0141,0.0087
+optimized-cnn-per-chemical,0.7732,0.7601,0.7869,-0.0447,-0.0294,0.8048,0.7858,0.8244,-0.0181,0.0053
+source-transformer-per-chemical,0.7764,0.7632,0.7898,-0.0442,-0.0246,0.7714,0.7506,0.7911,-0.0536,-0.027
+facility-transformer-per-chemical,0.7481,0.7334,0.7622,-0.0732,-0.0518,0.7898,0.7683,0.8104,-0.0382,-0.0065
+optimized-source-transformer-per-chemical,0.7761,0.7634,0.7881,-0.0408,-0.0276,0.8088,0.7881,0.8273,-0.0159,0.0102

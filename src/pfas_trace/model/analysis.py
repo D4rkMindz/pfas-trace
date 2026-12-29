@@ -78,7 +78,7 @@ def paired_station_bootstrap(
     """RMSE and MAE of `prediction` minus those of `reference`, on `n_boot` resamples of whole stations.
 
     Both models are scored on the same resampled rows (paired), so the spread is the uncertainty of their
-    difference. Stations are the sampling unit, as in `docs/report/analysis.py`. Returns one row per
+    difference. Stations are the sampling unit. Returns one row per
     resample with the columns `rmse` and `mae`; negative values mean `prediction` is better.
     """
     codes, uniques = pd.factorize(pd.Series(stations))

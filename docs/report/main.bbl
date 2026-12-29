@@ -1,4 +1,4 @@
-\begin{thebibliography}{30}
+\begin{thebibliography}{27}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -52,13 +52,6 @@ Yury Gorishniy, Ivan Rubachev, Valentin Khrulkov, and Artem Babenko.
 \newblock In \emph{Advances in Neural Information Processing Systems
   (NeurIPS)}, volume~34, 2021.
 
-\bibitem[Gorishniy et~al.(2022)Gorishniy, Rubachev, and
-  Babenko]{gorishniy2022embeddings}
-Yury Gorishniy, Ivan Rubachev, and Artem Babenko.
-\newblock On embeddings for numerical features in tabular deep learning.
-\newblock In \emph{Advances in Neural Information Processing Systems
-  (NeurIPS)}, volume~35, 2022.
-
 \bibitem[Grinsztajn et~al.(2022)Grinsztajn, Oyallon, and
   Varoquaux]{grinsztajn2022trees}
 L{\'e}o Grinsztajn, Edouard Oyallon, and Ga{\"e}l Varoquaux.
@@ -99,8 +92,8 @@ Xindi~C. Hu, Beverly Ge, Bridger~J. Ruyle, Jennifer Sun, and Elsie~M.
   Sunderland.
 \newblock A statistical approach for identifying private wells susceptible to
   perfluoroalkyl substances ({PFAS}) contamination.
-\newblock \emph{Environmental Science \& Technology Letters}, 8\penalty0 (7),
-  2021.
+\newblock \emph{Environmental Science \& Technology Letters}, 8\penalty0
+  (7):\penalty0 596--602, 2021.
 \newblock \doi{10.1021/acs.estlett.1c00264}.
 
 \bibitem[Ke et~al.(2017)Ke, Meng, Finley, Wang, Chen, Ma, Ye, and
@@ -118,12 +111,6 @@ Juho Lee, Yoonho Lee, Jungtaek Kim, Adam~R. Kosiorek, Seungjin Choi, and
   permutation-invariant neural networks.
 \newblock In \emph{Proceedings of the 36th International Conference on Machine
   Learning (ICML)}, volume~97 of \emph{PMLR}, pages 3744--3753, 2019.
-
-\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019adamw}
-Ilya Loshchilov and Frank Hutter.
-\newblock Decoupled weight decay regularization.
-\newblock In \emph{International Conference on Learning Representations
-  (ICLR)}, 2019.
 
 \bibitem[Martinon et~al.(2026)Martinon, Guyot, Lysaniuk, Henry, Vermeersch, and
   Labadie]{martinon2026pdh}
@@ -197,15 +184,6 @@ Derrick Salvatore, Kira Mok, Kimberly~K. Garrett, Grace Poudrier, Phil Brown,
 \newblock \emph{Environmental Science \& Technology Letters}, 9\penalty0
   (11):\penalty0 983--990, 2022.
 \newblock \doi{10.1021/acs.estlett.2c00502}.
-
-\bibitem[Smith and Topin(2019)]{smith2019superconvergence}
-Leslie~N. Smith and Nicholay Topin.
-\newblock Super-convergence: Very fast training of neural networks using large
-  learning rates.
-\newblock In \emph{Artificial Intelligence and Machine Learning for
-  Multi-Domain Operations Applications}, volume 11006 of \emph{Proceedings of
-  SPIE}, 2019.
-\newblock \doi{10.1117/12.2520589}.
 
 \bibitem[Tokranov et~al.(2024)]{tokranov2024groundwater}
 Andrea~K. Tokranov et~al.

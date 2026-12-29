@@ -35,6 +35,8 @@ BOTTOM = "\\bottomrule"
 MIN_DETECTIONS = 100  # PerChemicalHGB(min_rows=100): fewer detections (or non-detections) and a part is a constant
 # source_sha256 of the publications of 10-12 December 2026 (BigQuery pfas_import.pfas_publications)
 RAW_SHA256 = "14c2a485e1eb731d96b24f3404bcae2181cd13a32c2179255171cc4021122c32"
+WATERS = ["Surface water", "Groundwater", "Drinking water", "Wastewater"]
+HIT_RATE_RUNS = {"champion": "edc966f6e2804475a9db74223f0ff884", "reference": "def212475a5245b79eaf4c6f00381fef"}
 MAINLAND = {"lat": (41.3, 51.1), "lon": (-5.2, 9.6)}  # as the 26H.DENG transform (MAINLAND_FRANCE_LAT/LON)
 
 # Reference palette of the dataviz method, light mode: text inks, gray reference, one categorical slot.
@@ -55,7 +57,7 @@ def metrics(y, p):
 
 def main(features_path: Path, substances_path: Path, raw_path: Path | None = None, models: bool = False,
          geography: bool = False, controls_: bool = False, label: bool = False,
-         neighbours_: bool = False, eu20: bool = False, champion_geo: bool = False) -> None:
+         neighbours_: bool = False, eu20: bool = False, champion_geo: bool = False, hits: bool = False) -> None:
     FIGURES.mkdir(exist_ok=True)
     GENERATED.mkdir(exist_ok=True)
     df = pd.read_parquet(features_path)
@@ -157,6 +159,8 @@ def main(features_path: Path, substances_path: Path, raw_path: Path | None = Non
         eu20_checks(df, substances, feature_cols, fit_df, test_df)
     if champion_geo:
         champion_geography(substances, fit_df, test_df)
+    if hits:
+        hit_rates()
 
     results["data"]["detected_by_distance"] = plot_distance(df, feature_cols)
     (GENERATED / "results.json").write_text(json.dumps(results, indent=2, default=str))
@@ -285,6 +289,42 @@ def neighbours(train_df: pd.DataFrame, test_df: pd.DataFrame, shared: np.ndarray
            "shared coordinates": metrics(y_test[shared], pred[shared]), "k": k}
     print("neighbours", json.dumps(out), flush=True)
     (GENERATED / "neighbours.json").write_text(json.dumps(out, indent=2))
+    return out
+
+
+def hit_rate(stations: pd.DataFrame, top: float = 0.1) -> tuple[float, float]:
+    """Share of `high` stations among the `top` share with the highest `pred`, and among all stations."""
+    ranked = stations["high"].to_numpy()[np.argsort(-stations["pred"].to_numpy(), kind="stable")]
+    return float(ranked[:int(np.ceil(top * len(ranked)))].mean()), float(ranked.mean())
+
+
+def hit_rates(draws: int = 1000, limit: float = 100.0) -> dict:
+    """The success measure of the AI canvas on the logged v6 test predictions: test stations with water samples, ranked
+    by their mean prediction; high = at least one test sample above `limit` ng/l. 95% intervals over resampled stations.
+    Needs MLflow. Writes `generated/hit_rates.json`."""
+    import mlflow
+    from pfas_trace.config import settings
+
+    mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
+    out = {}
+    for model, run_id in HIT_RATE_RUNS.items():
+        p = pd.read_parquet(mlflow.artifacts.download_artifacts(
+            run_id=run_id, artifact_path="evaluation/test_predictions.parquet"))
+        p["matrix"] = p["matrix"].astype(str)
+        p = p[p["matrix"].isin(WATERS)]
+        out[model] = {}
+        for name, rows in [("All water", p), *p.groupby("matrix")]:
+            stations = rows.groupby("name").agg(
+                pred=("y_pred", "mean"), high=("y_true", lambda y: bool((np.expm1(y) > limit).any())))
+            top, base = hit_rate(stations)
+            rng = np.random.default_rng(42)
+            boot = [hit_rate(stations.iloc[rng.integers(0, len(stations), len(stations))]) for _ in range(draws)]
+            out[model][name] = {"stations": len(stations), "top_10_percent": top, "all_stations": base,
+                                "top_95": np.percentile([b[0] for b in boot], [2.5, 97.5]).tolist(),
+                                "gain_95": np.percentile([b[0] - b[1] for b in boot], [2.5, 97.5]).tolist()}
+    assert out["champion"]["All water"]["stations"] == 10_454, "not the test split of the v6 runs"
+    print("hit_rates", json.dumps(out), flush=True)
+    (GENERATED / "hit_rates.json").write_text(json.dumps(out, indent=2))
     return out
 
 
@@ -570,6 +610,7 @@ if __name__ == "__main__":
     parser.add_argument("--neighbours", action="store_true", help="also score the nearest-measurements baseline")
     parser.add_argument("--eu20", action="store_true", help="also refit the reference on the EU-20 PFAS sum")
     parser.add_argument("--champion-geography", action="store_true", help="also refit the champion without sources")
+    parser.add_argument("--hit-rate", action="store_true", help="also compute the hit rates (reads MLflow)")
     args = parser.parse_args()
     main(args.features, args.substances, args.raw, args.models, args.geography, args.controls, args.label,
-         args.neighbours, args.eu20, args.champion_geography)
+         args.neighbours, args.eu20, args.champion_geography, args.hit_rate)

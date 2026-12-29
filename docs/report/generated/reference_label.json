@@ -1,0 +1,12 @@
+{
+  "threshold on the prediction": {
+    "green": 0.7942169410059319,
+    "pfas": 0.8137218133233323,
+    "val_both_80": false
+  },
+  "classifier like the per-chemical models": {
+    "green": 0.8105056361937096,
+    "pfas": 0.7865547794290001,
+    "val_both_80": false
+  }
+}

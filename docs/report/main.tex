@@ -2,8 +2,14 @@
 
 % =========================================================
 % HSLU Final Report Template (DSPRO Final Report Template.zip)
-% Additions to the template: booktabs, tikz, caption, a \todo marker for the draft.
-% Numbers in tables come from analysis.py (generated/*.tex, generated/results.json).
+% Additions to the template: booktabs, tikz, caption.
+% Data numbers come from analysis.py (generated/*.tex, generated/results.json). Model numbers are the logged
+% metrics of the benchmark v6 runs (MLflow experiment pfas-trace); result figures come from
+% ../presentation/figures.py --report, which reads the same runs and writes print-sized figures into figures/;
+% analysis.py --models refits the reference for the ablation and the spatially blocked folds (generated/model_checks.json);
+% analysis.py --geography runs the coordinate control and the region folds (generated/geography_checks.json);
+% analysis.py --label the reference with a classifier label (generated/reference_label.json);
+% analysis.py --controls the paired region folds, the temporal hold-out and the run without ICPE (generated/controls.json).
 % =========================================================
 
 % ---------- Encoding & Language ----------
@@ -38,12 +44,15 @@
 \titlespacing*{\section}{0pt}{1.0em}{0.4em}
 
 % ---------- Hyperlinks ----------
+\usepackage{xurl}
+\usepackage{placeins}
 \usepackage[hidelinks]{hyperref}
 
 % ---------- References ----------
 \usepackage[numbers]{natbib}
 
 % ---------- Additions for this report ----------
+\usepackage{float}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{amsmath}
@@ -53,16 +62,6 @@
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,fit}
 \newcommand{\code}[1]{\texttt{#1}}
-% Draft marker: everything in red still has to be filled in or confirmed.
-\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO:} #1\textbf{]}}}
-
-% ---------- Simple helper box ----------
-\newcommand{\expectation}[1]{%
-\colorbox{boxGray}{%
-\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
-\textbf{What to write here (guidance):}\\[-0.2em]
-\textcolor{textGray}{#1}
-}}}
 
 \begin{document}
 
@@ -74,35 +73,34 @@
 \thispagestyle{empty}
 \begin{center}
 
-\includegraphics[width=0.23\textwidth]{hslu.jpg}
+\includegraphics[width=0.45\linewidth]{hslu.jpg}
 
-\vspace{1.0cm}
+\vspace{0.8cm}
 
 {\large School of Computer Science and Information Technology\par}
 {\large Lucerne University of Applied Sciences and Arts (Switzerland)\par}
 
-\vspace{2.8cm}
+\vspace{2.0cm}
 
 {\fontsize{30}{36}\selectfont\bfseries PFAS trace\par}
 \vspace{0.4cm}
 {\fontsize{16}{20}\selectfont Explaining PFAS concentrations in France\\from the industry around each sampling point\par}
 
-\vspace{2.2cm}
+\vspace{1.6cm}
 
 {\Large DSPRO Final Report\par}
 \vspace{0.3cm}
-{\normalsize First draft, \today\par}
+{\normalsize December 2026\par}
 
-\vspace{1.2cm}
+\vspace{1.0cm}
 
 \begin{minipage}{0.88\textwidth}
 \centering
-\normalsize
-presented to School of Computer Science and Information Technology of Lucerne\\
+\normalsize presented to School of Computer Science and Information Technology of Lucerne\\
 University of Applied Sciences and Arts
 \end{minipage}
 
-\vspace{2.0cm}
+\vspace{1.5cm}
 
 {\large by\par}
 \vspace{0.5cm}
@@ -111,186 +109,70 @@ University of Applied Sciences and Arts
 \vspace{0.6cm}
 {\large Supervisor: Safouane El Ghazouali, PhD\par}
 
-\vspace{1.0cm}
+\vspace{0.4cm}
+{\normalsize Code: \url{https://github.com/D4rkMindz/pfas-trace}\par}
 
 \end{center}
 \end{titlepage}
 
-{\singlespacing\setlength{\parskip}{0.15em}\tableofcontents}
+\section*{Abstract}
+PFAS, the ``forever chemicals'', are measured at tens of thousands of places in France, but a measurement says nothing about the places that were never sampled. This project tests how far the industry around a sampling point explains its PFAS level. Each of 730,636 measurements from the open PFAS Data Hub is described by 140 features of 20 groups of potential sources, such as the distance to the nearest site. Eight models, from gradient boosting to transformers, are tested on 10,542 stations not used in training. Gradient boosting of the PFAS sum explains 40--41\% of the variance of the log concentration (logged run and refit), 18 points more than the sample matrix and the year alone (13 when whole 50~km squares are held out). A control with the coordinates of the sample in place of the sources explains as much, and the sources add little to them: at most 0.007 of $R^2$ within the sampled area and on later years, and an inconclusive gain in five held-out regions. Gradient boosting per chemical is the only model whose map label is right for at least 80\% of the samples with and without PFAS, if narrowly and not for 2025--2026, and it runs a public map story (\url{https://pfas.darker.dev}). Nearby industry marks where PFAS levels are high, but on this data it cannot be told apart from location itself.
+
+\newpage
+{\singlespacing\setlength{\parskip}{0.15em}\setcounter{tocdepth}{1}\tableofcontents}
 \newpage
 
 % =========================================================
-\section{Introduction}
-\expectation{
-Explain the topic in simple words.
-State the problem you are solving and why it matters.
-Describe your project goal(s) and research question(s).
-At the end, give a short overview of how the report is structured.
-Try to keep this section clear and short (about 1--2 pages).
-}
+\newpage
+\section{Introduction}\label{sec:intro}
+Per- and polyfluoroalkyl substances (PFAS) are a family of several thousand industrial chemicals that hardly break down in the environment, which is why they are called \emph{forever chemicals}. They enter water and soil through PFAS production, industries that use PFAS (textile finishing, metal plating, paper coating), fire-fighting foam at airports and military sites, and waste and wastewater treatment~\cite{salvatore2022presumptive}. Since 12~January 2026, EU member states must keep tap water within the limits of the Drinking Water Directive: 100~ng/l for the sum of 20 PFAS, 500~ng/l for total PFAS, or both~\cite{eu2020dwd}. In 2023, the \emph{Forever Pollution Project} mapped about 23,000 sites in Europe with measured and 21,500 with presumed PFAS contamination~\cite{cordner2024europe}. Since 2024, the CNRS has maintained this collection as the \emph{PFAS Data Hub} (PDH), an open, regularly updated export~\cite{martinon2026pdh}.
 
-\vspace{0.5em}
+\textbf{Problem.} A single measurement does not show whether a value is typical for its surroundings, and it gives no hint for the many places that were never sampled. The data contain what could connect the two: where measurements were taken and where potential PFAS sources lie. Whether this connection explains PFAS levels has been tested for European surface waters~\cite{zhao2025europe}, but not for all matrices of the French monitoring, at stations never used in training, and against the simpler explanation that location alone carries the signal.
 
-Per- and polyfluoroalkyl substances (PFAS) are a family of several thousand industrial chemicals.
-They hardly break down in the environment, which is why they are called \emph{forever chemicals}.
-They enter water and soil through a small number of processes: PFAS production, industries that
-use PFAS (textile finishing, metal plating, paper coating), fire-fighting foam at airports and
-military sites, and waste and wastewater treatment~\cite{salvatore2022presumptive}. Since
-12~January 2026, the EU Drinking Water Directive limits PFAS in tap water to 100~ng/l for the sum
-of 20 PFAS and 500~ng/l for all PFAS together~\cite{eu2020dwd}.
+\textbf{Goal.} Build a reproducible pipeline that turns the PDH export into spatial features of the industry around every sampling point, train models that predict the PFAS level from them, evaluate them on stations never seen in training, and present the result as a public map. The map colours a place green when the model expects no detected PFAS. A wrong label alarms people needlessly or reassures them wrongly, so at least 80\% of the samples without PFAS must be shown green and at least 80\% of those with PFAS not green (the \emph{80/80 rule}, a design choice, not derived from a cost model). This requirement, not the error of the sum alone, decides which model is served.
 
-In 2023, the \emph{Forever Pollution Project}, a cross-border investigation of European newsrooms,
-mapped about 23,000 sites in Europe with measured PFAS contamination and about 21,500 sites where
-contamination is presumed because of the activity at the site~\cite{cordner2024europe}. Since 2024,
-the CNRS maintains this collection as the \emph{PFAS Data Hub} (PDH): an open, regularly updated
-export of PFAS measurements and potential PFAS sources across Europe~\cite{martinon2026pdh}. For
-France alone, the hub holds more than one million measurements.
+\textbf{Stakeholders.} The primary users are the French water and environment authorities that decide where to sample next; for them, the AI project canvas set a hit rate as the success measure: the share of truly high stations among the 10\% that the model ranks highest. The map also addresses citizens. Operators of the listed sites are affected without being users (Section~\ref{sec:risk}).
 
-\textbf{Problem.} A single measurement says little to a citizen or an authority. It does not show
-whether a value is typical for its surroundings, and it gives no hint for the many places that were
-never sampled. The data already contain the information that could connect the two: where
-measurements were taken and where potential PFAS sources lie. Whether this connection is strong
-enough to explain, and later anticipate, PFAS levels has not been tested for France.
-
-\textbf{Goal.} Build a reproducible pipeline that turns the PDH export into spatial features of the
-industry around every sampling point, train models that predict the PFAS level of a sample from
-these features, evaluate them honestly on sampling stations never seen in training, and present the
-result to the public as an interactive map.
-
-\textbf{Research questions.} The proposal asked about both PFAS \emph{concentrations} and PFAS
-\emph{composition}. This report narrows the scope to the total concentration; composition (the
-per-substance profile) is left for future work (Section~\ref{sec:conclusions}).
+\textbf{Research questions.}
 \begin{description}
-  \item[RQ1] How much of the variation in total PFAS concentration of French environmental samples
-    can proximity to industrial source groups explain at stations that were not used for training?
-  \item[RQ2] Which model family uses the proximity information best: gradient-boosted trees,
-    convolutional networks, or attention models over source groups and individual facilities?
+  \item[RQ1] How much of the variation in total PFAS concentration of French environmental samples can proximity to industrial source groups explain at stations that were not used for training, and is it more than the location itself?
+  \item[RQ2] Which model family predicts the PFAS level best from the proximity information, and gives a green label that meets the 80/80 rule: gradient-boosted trees, convolutional networks, or attention models over source groups and individual facilities?
   \item[RQ3] Which source groups and distances carry the signal?
+  \item[RQ4] How well can the composition be predicted (where a chemical is analysed, whether it is detected and at which level), and what does predicting the chemicals one by one cost for the total?
 \end{description}
+Here, \emph{total} means the sum of the fluorinated substances that a laboratory analysed, not of all PFAS.
 
-\textbf{Contributions.} (1) A verified feature pipeline from the PDH export to BigQuery, built
-together with the Data Engineering module (26H.DENG); (2) a sequence of five model iterations on one
-shared, station-grouped evaluation, with bootstrap confidence intervals and a check for location
-leakage; (3) a public map story at \url{https://pfas.darker.dev} that shows the data and runs the
-best model for any point in France.
+\textbf{Contributions.} (1) The requirements, the per-substance targets and the verification of a feature pipeline, which itself was built in the Data Engineering module (26H.DENG) and is credited there; (2) a benchmark of eight models (one of them a constant baseline) on one station-grouped evaluation, with bootstrap intervals, a leakage check, an ablation, spatially blocked folds and a control that replaces the sources by the coordinates; (3) a public map story in German and English at \url{https://pfas.darker.dev}.
 
-\textbf{Structure.} Section~\ref{sec:sota} reviews how PFAS contamination has been linked to sources
-and how such models are evaluated. Section~\ref{sec:data} describes the data, its quality and the
-preprocessing pipeline. Section~\ref{sec:methods} explains the split, the metrics and the models.
-Section~\ref{sec:results} reports the results and Section~\ref{sec:conclusions} concludes with
-limitations and future work.
+\textbf{Structure.} Section~\ref{sec:sota} reviews related work, Section~\ref{sec:data} describes the data and the pipeline, Section~\ref{sec:methods} the split, the metrics and the models. Section~\ref{sec:results} reports the results, Section~\ref{sec:risk} covers risks and human oversight, and Section~\ref{sec:conclusions} concludes. Appendix~\ref{app:abbr} explains the abbreviations; Appendices~\ref{app:data} to~\ref{app:stack} hold the details.
 
 % =========================================================
 \section{State of the Art}\label{sec:sota}
-\expectation{
-Summarize existing work, tools, or methods related to your topic.
-Show what others have already done and what is still missing.
-Use a few reliable sources (papers, books, official documentation).
-Do not just list sources: compare them briefly and explain what is relevant for your project.
-}
+\textbf{Mapping contamination.} Salvatore et al.~\cite{salvatore2022presumptive} proposed to \emph{presume} PFAS contamination where testing data are missing: at sites that discharged fire-fighting foam, at certain industrial facilities and at sites that handle PFAS-containing waste. The Forever Pollution Project transferred this approach to Europe and added \emph{known PFAS users}~\cite{cordner2024europe}. My source groups come directly from these categories, so a presumptive site is a hypothesis, not a confirmed source.
 
-\vspace{0.5em}
+\textbf{Linking measurements to sources.} Hu et al.~\cite{hu2016drinking} showed for US drinking water that the number of industrial sites, military fire-training areas and wastewater treatment plants in a watershed predicts how often and how much PFAS is detected. For private wells in New Hampshire, random forests classified detection with an AUC of 0.74--0.86, but explained only 2--52\% of the variance of the concentration~\cite{hu2021wells}. Tokranov et al.~\cite{tokranov2024groundwater} predicted the occurrence of PFAS in US groundwater with gradient boosting. Zhao et al.~\cite{zhao2025europe} mapped PFAS in the surface waters of 44 European countries; the distance to the nearest point source was the most important input. Ackerman Grunfeld et al.~\cite{ackermangrunfeld2024global} argue that the limited panels of routine monitoring underestimate the PFAS burden. Two patterns emerge: tree ensembles are the default model, and detection is much easier to predict than the level.
 
-\textbf{Mapping known and presumed contamination.} Salvatore et al.~\cite{salvatore2022presumptive}
-proposed to \emph{presume} PFAS contamination where testing data are missing: at sites that
-discharged fire-fighting foam, at certain industrial facilities and at sites that handle
-PFAS-containing waste. Their US map lists 57,412 such locations, and 72\% of more than 500 known
-contamination sites were either on the map or covered by the concept. The Forever Pollution
-Project transferred this approach to Europe and added the category of \emph{known PFAS users}, sites
-with an intermediate level of evidence~\cite{cordner2024europe}. The PFAS Data Hub publishes the
-result together with the raw data and the processing code~\cite{martinon2026pdh,pdhdatadoc}. Our
-source groups are taken directly from these categories, so the features inherit their assumptions:
-a presumptive site is a hypothesis, not a confirmed source.
+\textbf{Models.} On medium-sized tabular benchmarks, tree-based models still beat deep networks~\cite{grinsztajn2022trees}, although a transformer over feature embeddings is competitive~\cite{gorishniy2021revisiting}. Self-attention~\cite{vaswani2017attention} has no notion of order, so the Set Transformer~\cite{lee2019set} can process inputs that are sets, such as the facilities around a sampling point. A large share of exact zeros in the target is classically handled by a \emph{hurdle} model, with one part for zero versus non-zero and one for the level~\cite{mullahy1986hurdle}.
 
-\textbf{Linking measurements to sources.} Hu et al.~\cite{hu2016drinking} showed with US national
-drinking-water data that the number of industrial sites, military fire-training areas and
-wastewater treatment plants in a watershed predicts both how often and how much PFAS is detected.
-For about 2,300 private wells in New Hampshire, random forests with source and hydrogeological
-predictors classified PFAS detection with an AUC of 0.74--0.86, but explained only 2--52\% of the
-variance of the concentration~\cite{hu2021wells}. Tokranov et al.~\cite{tokranov2024groundwater}
-predicted the \emph{occurrence} of PFAS in US groundwater with gradient boosting, using distance to
-the nearest potential source next to land use, soil and well properties. Two patterns are relevant
-here: tree ensembles are the default model, and detection (a binary target) is much easier to
-predict than the concentration level.
+\textbf{Evaluating spatial models.} Random splits of spatially structured data overstate performance; Roberts et al.~\cite{roberts2017cv} recommend blocked cross-validation, and Ploton et al.~\cite{ploton2020spatial} showed that a model that explains more than half of the variance under a random split can have almost no predictive power under spatial validation. Wadoux et al.~\cite{wadoux2021spatialcv} object that spatial cross-validation underestimates map accuracy unless the samples are clustered, as monitoring data are; I therefore report station, location and block folds side by side. Location alone is also a strong predictor~\cite{hengl2018rfsp}, so a model built on sources must beat geography, not only a constant.
 
-\textbf{Models for tabular and set-shaped inputs.} On medium-sized tabular benchmarks, tree-based
-models still beat deep networks, partly because networks struggle with uninformative features and
-irregular target functions~\cite{grinsztajn2022trees}. Gorishniy et al.~\cite{gorishniy2021revisiting}
-found that a transformer over feature embeddings (FT-Transformer) is competitive, but that the
-better family depends on the data. Self-attention~\cite{vaswani2017attention} has no notion of
-order, which fits inputs that are sets: the Set Transformer~\cite{lee2019set} processes a variable
-number of elements in a permutation-invariant way. The facilities around a sampling point are such
-a set. A large share of exact zeros in the target, as in our data, is classically handled by a
-\emph{hurdle} model with one part for zero versus non-zero and one for the level of the non-zero
-values~\cite{mullahy1986hurdle}.
-
-\textbf{Evaluating spatial models.} Random splits of spatially structured data overstate
-performance. Roberts et al.~\cite{roberts2017cv} recommend blocked cross-validation whenever
-dependence structures exist. Ploton et al.~\cite{ploton2020spatial} showed for biomass maps that a
-model that explains more than half of the variance under a random split can have almost no
-predictive power under spatial validation.
-
-\textbf{What is missing.} The studies above cover the US, mostly groundwater or drinking water, and
-mostly the binary detection target. We are not aware of a model that explains the PFAS concentration
-across all sample matrices in France from the European source inventory, evaluated on unseen
-stations, nor of one that is open for anyone to explore on a map.
+\textbf{What is missing.} The predictive models above cover the US or European surface water, mostly the binary detection target, and the European one reports no control with the coordinates. I am not aware of a model that explains the PFAS concentration across all sample matrices in France from the European source inventory, evaluated on unseen stations, nor of one that is open to explore on a map. Table~\ref{tab:sota} (Appendix~\ref{app:data}) places this project next to the studies it builds on.
 
 % =========================================================
-\section{\textcolor{red}{Data}}\label{sec:data}
-
-{\color{red}
-
-\expectation{
-Provide a short description of the dataset(s) used.
-Describe data sources and provenance.
-Explain any data quality checks performed.
-For DISPRO 2: also describe the preprocessing pipeline.
-}
-
-}
-
-\vspace{0.5em}
-
+\section{Data}\label{sec:data}
 \subsection{Sources and provenance}
+The only data source is the full export of the PFAS Data Hub (\url{https://pdh.cnrs.fr}), which merges measurements of authorities, NGOs, journalists and scientific papers and normalises them to one schema and common units~\cite{pdhdatadoc}. It holds \emph{measurements} (a sample with its location, date, matrix and per-substance results) and \emph{source sites} (locations of potential PFAS sources). PDH publishes no version numbers, so the pipeline records the SHA-256 hash of the raw file.
 
-The only data source is the full export of the PFAS Data Hub (\code{full.parquet},
-\url{https://pdh.cnrs.fr}). PDH merges measurement data of authorities, NGOs, journalists and
-scientific papers, normalises them to one schema and converts concentrations to parts per
-billion~\cite{pdhdatadoc}. The export holds two kinds of rows: \emph{measurements} (a sample with
-its location, date, matrix and per-substance results) and \emph{source sites} (locations of
-potential PFAS sources). PDH publishes no version numbers, so we pin a snapshot by its latest sample.
-
-The raw export of 1~November 2026 has 1,322,273 rows, of which 1,094,220 are in France. The French
-measurements come mainly from four public datasets: the tap-water monitoring of the Ministry of
-Health (\code{france\_eaurob}, 404,677 rows), the surface-water portal Naïades (337,371), the
-groundwater portal ADES (316,245) and industrial self-evaluations reported to the regional
-authorities (\code{France - ICPE}, 32,404). The French source sites comprise 5 PFAS production
-sites of 4 operators, 27 known PFAS users and 1,506 presumptive sites (airports, military sites, fire-fighting training, waste and wastewater sites, and industrial sectors such as textile finishing, metal treatment, paper and plastics). The data describe
-places, not people. Licensing and governance were assessed in the dataset datasheet: the data are
-used for academic purposes only, cited, and not redistributed.
-
-The models in this report use the feature table published on 20~November 2026 (BigQuery table
-\code{pfas\_import.pfas\_features}, source of 15~November 2026): 729,166 measurements at 39,001
-distinct locations (52,711 station names) in mainland France and Corsica, sampled between
-4~January 2010 and 16~September 2026.
+The models use the export of 10~December 2026 (latest sample 27~October 2026) with 1,101,607 French measurements and 1,538 French source sites. The measurements come mainly from the tap-water monitoring of the Ministry of Health (404,677 rows), the surface-water portal Naïades (343,418), the groundwater portal ADES (319,123) and self-evaluations of industrial installations (ICPE, 32,484). The source sites are 5 PFAS production sites, 27 known PFAS users and 1,506 presumptive sites, such as airports, military sites, waste and wastewater sites and industrial sectors. After cleaning, the feature table holds 730,636 measurements at 38,991 locations (52,706 station names) in mainland France and Corsica, sampled between January 2010 and October 2026; a second table lists the results of 169 substances per sample.
 
 \subsection{Exploration}
+\textbf{Target.} The target is \code{pfas\_sum}, the sum of all substance concentrations above the laboratory's detection or quantification limit. It is extremely skewed: 71.3\% of the samples are exactly 0, the 99th percentile is 1,890 and the maximum is 509,000,000~ng/l. A value of 0 means only that no measured substance exceeded its limit. I therefore model $y = \log(1 + \code{pfas\_sum})$, and per chemical the $\log(1+\text{value})$ of that substance. About 80\% of the summed mass is trifluoroacetic acid (TFA), analysed in only 2\% of the samples; the substance detected most often is the herbicide diflufenican (22\% of the detections).
 
-\textbf{Target.} The target is \code{pfas\_sum}, the sum of all substance concentrations above the
-laboratory's detection or quantification limit. It is extremely skewed: 71.3\% of the samples are
-exactly 0, the 99th percentile is 1,800 and the maximum is 509,000,000 (an industrial discharge
-point). A value of 0 does not mean that the sample is free of PFAS, only that no measured substance
-exceeded its limit. We therefore model $y = \log(1 + \code{pfas\_sum})$.
+\textbf{Matrices.} The sample matrix shifts the level by orders of magnitude (Table~\ref{tab:matrices}, Figure~\ref{fig:map}). Groundwater and drinking water are mostly below detection, wastewater and biota mostly above. Solid matrices are reported in ng/kg and share one target column with the water matrices in ng/l, so the matrix must be a model input.
 
-\textbf{Matrices.} The sample matrix shifts the level by orders of magnitude
-(Table~\ref{tab:matrices}). Groundwater and drinking water are mostly below detection, wastewater
-and biota mostly above. Solid matrices are reported in ng/kg and share one target column with the
-water matrices in ng/l, so the matrix must be a model input.
-
-\begin{table}[ht]
+\begin{table}[htbp]
 \centering\small
-\caption{Measurements per sample matrix in the feature table (729,166 rows). Mean of
-$\log(1+\code{pfas\_sum})$.}
+\caption{Measurements per sample matrix in the feature table (730,636 rows). Mean of $\log(1+\code{pfas\_sum})$.}
 \label{tab:matrices}
 \begin{tabular}{lrlrr}
 \toprule
@@ -300,83 +182,42 @@ Matrix & Rows & Unit & Share of zeros & Mean $\log(1+y)$ \\
 \end{tabular}
 \end{table}
 
-\textbf{Drift over time.} The share of samples with PFAS above the limit rises from 0.8\% in 2010
-to 40.6\% in 2024 and 43.6\% in the partial year 2026 (Figure~\ref{fig:data}). The number of
-samples per year grows from 14,823 (2010) to 79,084 (2024). The datasheet showed that the average
-panel grew from 12.8 to 36.6 analysed substances over the same period, so a large part of this
-trend reflects more and more sensitive testing rather than more pollution.
-
-\begin{figure}[ht]
+\begin{figure}[tb]
 \centering
-\includegraphics[width=\linewidth]{figures/data_overview.pdf}
-\caption{Left: share of samples with \code{pfas\_sum} $>0$ for the six largest matrices. Right: share
-of samples with \code{pfas\_sum} $>0$ per year (2026 until September).}
-\label{fig:data}
+\includegraphics[width=\linewidth]{figures/data_map.png}
+\caption{Left: mean $\log(1+\code{pfas\_sum})$ of every location of the feature table (higher levels drawn on top). Right: cumulative distribution of $\log(1+\code{pfas\_sum})$ for the five largest matrices; the step at 0 is the share of samples without detected PFAS.}
+\label{fig:map}
 \end{figure}
 
-\textbf{Stations.} A station is measured between 1 and 1,012 times (median 4). All measurements of a
-station share the same spatial features, so a split must keep each station on one side.
+\textbf{Distance to the sources.} In every water but wastewater, the share of samples with detected PFAS falls with the distance to the nearest source site (Figure~\ref{fig:distance}): in surface water from 61\% within 2~km to 32\% beyond 25~km, in groundwater from 16\% to 7\%. This raw association is the signal the models try to use; it does not say whether the sources or the region behind them drive it.
 
-\textbf{First signal.} The strongest single features are weak: the Spearman correlation with the
-target is $-0.171$ for the distance to the nearest presumptive site, $+0.155$ for the number of
-presumptive sites within 5~km, and between $-0.15$ and $-0.14$ for the distances to waste
-management sites, textile finishing, sewerage and refined petroleum production. No single feature
-explains the level, which motivates models that combine them.
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/data_distance.png}
+\caption{Share of samples with detected PFAS by the distance to the nearest source site of any group, for the four largest water matrices (rows per band over all matrices: 64,763 below 2~km, 120,773 at 2--5~km, 171,315 at 5--10~km, 293,955 at 10--25~km, 79,830 beyond).}
+\label{fig:distance}
+\end{figure}
+
+\textbf{Time and panels.} The share of samples with detected PFAS rises from 0.8\% in 2010 to 40.6\% in 2024. Over the same period the median panel grew from 14 to 32 analysed substances, so part of this trend is likely more and more sensitive testing. Laboratories analyse different lists, and \code{pfas\_sum} adds up whatever was analysed. Two programmes list mostly detections (ICPE and \emph{Ozon l'eau saine}), so their panel is unknown. A station is measured between 1 and 1,012 times (median 4) with the same spatial features each time, so a split must keep each station on one side. Appendix~\ref{app:data} gives the details.
 
 \subsection{Data quality checks}
-
+Appendix~\ref{app:quality} documents the checks; the main findings are:
 \begin{itemize}
-  \item \textbf{Recalculation of the target:} \code{pfas\_sum} recomputed from the per-substance
-    results on a random sample of 50,000 records matched in 100\% of the cases.
-  \item \textbf{Ranges and completeness:} no negative values and no unparseable dates; all 1,538
-    French source sites have coordinates. 358,304 French measurements (32.7\%) have no coordinates,
-    355,985 of them from \code{france\_eaurob}, which places tap-water samples at the centroid of
-    their distribution zone. Geocoding by city was rejected (too inaccurate for distance bands), so
-    these rows are dropped.
-  \item \textbf{Extremes:} the ten largest values all come from \code{France - ICPE} discharge points
-    next to industrial sites. They are real measurements and are kept; the log transform compresses
-    them.
-  \item \textbf{Automated verification after every publication:} the pipeline step \code{verify}
-    (Section~\ref{sec:pipeline}) runs 75 checks against the published tables: reconciliation of
-    row counts, column sums and date ranges with the import file, no missing values in required
-    columns, coordinates inside mainland France, non-negative targets, distances between 0 and
-    20,038~km, whole-number band counts, consistency between the nearest distance and the band
-    counts, and the integrity of the facility tokens (consecutive ranks sorted by distance, every
-    location present in the feature table). On the snapshot used here, 74 checks passed and one
-    warning was raised: 28,334 rows are identical except for the target, because the source holds
-    separate analyses at the same place and date. They are kept.
-  \item \textbf{Station identity:} in the datasheet snapshot, 6,952 coordinates carry more than one station name and 252 names
-    map to several coordinates. Because the split groups by name, some test rows share coordinates
-    (and therefore features) with training rows. Section~\ref{sec:leakage} measures the effect.
+  \item \textbf{Target:} recomputed from the per-substance results of 50,000 random measurements, \code{pfas\_sum} matched in 49,999 cases.
+  \item \textbf{Completeness:} 32.5\% of the French measurements have no point coordinates, almost all of them tap water, and are dropped, because geocoding by city is too inaccurate for distance bands.
+  \item \textbf{Extremes:} the ten largest values come from industrial discharge points. Nothing marks them as errors, so they are kept; the log transform limits their weight.
+  \item \textbf{Verification:} 178 automated checks run after every publication of the tables; on the version used here, 177 pass and one flags an intended change of the schema.
+  \item \textbf{Station identity:} 6,908 coordinates carry more than one station name, so some test rows share their features with training rows. Section~\ref{sec:leakage} measures the effect.
 \end{itemize}
 
 \subsection{Preprocessing pipeline}\label{sec:pipeline}
+The features come from the pipeline of the Data Engineering module (package \code{pfas\_import}, 26H.DENG), a Kestra flow that runs monthly (Figure~\ref{fig:pipeline}); this project specified the features and consumes the published tables. The flow downloads the export, keeps measurements in mainland France and Corsica with coordinates and a date, computes the features, publishes the tables to BigQuery and verifies them. It produces two kinds of inputs:
+\begin{itemize}
+  \item \emph{Source-group features}: for each of 20 source groups (producers, known users, all presumptive sites and 17 presumptive sectors), the haversine distance to the nearest site, the number of sites within 0--1, 1--2, 2--5, 5--25 and 25--50~km, and a distance-weighted density. This gives $20\times7 = 140$ features.
+  \item \emph{Facility tokens}: the 32 nearest facilities within 100~km, with group, category, type, distance and bearing.
+\end{itemize}
 
-Since 20~November 2026 the features are produced by the pipeline of the Data Engineering module
-(package \code{pfas\_import}, 26H.DENG); this project has no transform of its own any more, so there
-is a single definition of every feature. The pipeline is a Kestra flow that runs monthly
-(Figure~\ref{fig:pipeline}):
-
-\begin{enumerate}
-  \item \textbf{Extract:} download \code{full.parquet} from PDH into a raw object-storage bucket
-    (Google Cloud Storage, or SeaweedFS locally).
-  \item \textbf{Transform:} filter to France, drop measurements without coordinates or date, keep
-    mainland France and Corsica, and compute the features:
-    \begin{itemize}
-      \item \emph{Source-group features}: for 20 source groups (tier~1: producers, known users, all
-        presumptive sites; tier~2: 17 presumptive sectors such as airports, fire-fighting training,
-        textile finishing, metal treatment, waste management, sewerage), the haversine distance to
-        the nearest site and the number of sites within 0--5, 5--25 and 25--50~km, computed with a
-        BallTree. This gives $20\times4 = 80$ features per measurement.
-      \item \emph{Facility tokens}: the 32 nearest individual facilities within 100~km of every
-        location, with source group, category, type, distance and bearing (as sine and cosine).
-    \end{itemize}
-  \item \textbf{Load:} publish \code{pfas\_features}, \code{pfas\_facility\_tokens} and
-    \code{pfas\_facilities} to BigQuery (dataset \code{pfas\_import}).
-  \item \textbf{Verify:} run the checks listed above; a failed error check turns the run red.
-\end{enumerate}
-
-\begin{figure}[ht]
+\begin{figure}[tb]
 \centering
 \begin{tikzpicture}[
   node distance=4mm and 3.5mm,
@@ -385,10 +226,10 @@ is a single definition of every feature. The pipeline is a Kestra flow that runs
   arr/.style={-{Stealth[length=2mm]}, textGray}]
 \node[store] (pdh) {PFAS Data Hub\\\code{full.parquet}};
 \node[box, right=of pdh] (ext) {Extract\\raw bucket};
-\node[box, right=of ext] (tr) {Transform\\80 features,\\facility tokens};
-\node[box, right=of tr] (load) {Load +\\Verify (75 checks)};
+\node[box, right=of ext] (tr) {Transform\\140 features,\\substances, tokens};
+\node[box, right=of tr] (load) {Load +\\Verify};
 \node[store, right=of load] (bq) {BigQuery\\\code{pfas\_import}};
-\node[box, below=9mm of bq] (train) {Training\\notebooks 01--05};
+\node[box, below=9mm of bq] (train) {Training 01--06,\\benchmark};
 \node[store, left=of train] (ml) {MLflow\\runs, models};
 \node[box, left=of ml] (pred) {Predictor\\prediction table};
 \node[box, left=of pred] (web) {API + map story\\pfas.darker.dev};
@@ -403,155 +244,641 @@ is a single definition of every feature. The pipeline is a Kestra flow that runs
 \node[draw=hsluRed, dashed, rounded corners=3pt, inner sep=2mm, fit=(ext)(tr)(load),
       label={[font=\scriptsize, text=hsluRed]above:26H.DENG, Kestra flow \code{import} (monthly)}] {};
 \end{tikzpicture}
-\caption{From the PDH export to the public map. The upper row is the data-engineering pipeline
-(26H.DENG), the lower row this project. Grey boxes are stores.}
+\caption{From the PDH export to the public map. The upper row is the data-engineering pipeline (26H.DENG), the lower row this project. Grey boxes are stores.}
 \label{fig:pipeline}
 \end{figure}
 
-On the model side, the preprocessing is fitted on the training rows only: distances are clipped at
-100~km (sources further away carry no information; the median distance to the nearest site of a group is 57~km), distances and counts are $\log(1+x)$-transformed and standardised, and the matrix becomes an
-integer index for an embedding. The first CNN used median imputation and standardisation only
-(Section~\ref{sec:models}).
+For the neural models, distances are clipped, and distances, counts and densities are $\log(1+x)$-transformed and standardised, all fitted on the fit rows only. Gradient boosting takes the raw features. Appendix~\ref{app:pipeline} lists every step.
 
 % =========================================================
 \section{Methods}\label{sec:methods}
-\expectation{
-Describe exactly what you did, step by step, so another student could reproduce it.
-Include: data/materials, tools/software, workflow, model or algorithm choices, and key settings.
-If you made assumptions or simplifications, mention them clearly.
-Use figures/tables when helpful.
-}
-
-\vspace{0.5em}
-
 \subsection{Task and target}
+The inputs of every model are the source features or facility tokens of a location, the sample matrix and the year. Latitude and longitude are not inputs: the model has to learn from the sources around a point, not memorise where high values were measured.
 
-Every model predicts $y=\log(1+\code{pfas\_sum})$ of one measurement from the features of its
-location. Latitude and longitude are not model inputs: the model has to learn from the sources
-around a point, not memorise where high values were measured. Date and station name are used only
-for splitting and evaluation.
+\textbf{Per chemical.} The first models predicted $y$ directly. Because \code{pfas\_sum} adds up whatever a laboratory analysed, the laboratory protocol explains a large part of it, but a prediction for a place cannot know which laboratory will sample it. The final models therefore predict three outputs for each of the 132 chemicals $c$ analysed in the fit rows: $\pi_c$, the probability that a laboratory analyses $c$ at the place (its \emph{expected panel}); $p_c$, the probability that $c$ is detected if analysed; and $\ell_c$, its level $\log(1+\text{value})$ if detected. The served value is the sum over the expected panel, what a typical laboratory there would measure:
+\[ \hat y = p_\text{any}\,\log\Bigl(1 + \tfrac{1}{p_\text{any}}\textstyle\sum_c \pi_c\, p_c\,(e^{\ell_c}-1)\Bigr), \qquad p_\text{any} = 1 - \textstyle\prod_c (1-\pi_c\, p_c), \]
+where $p_\text{any}$ is the chance that at least one chemical is found (chemicals treated as independent). This is a plug-in approximation with known biases (Appendix~\ref{app:methods}), so it is scored against the measured target like every other prediction. The \emph{own-panel} sum puts a sample's real panel in place of $\pi_c$.
+
+\textbf{Green label.} The label is a decision layer on top of each model: a gradient-boosting classifier of $\code{pfas\_sum}>0$ on the model's outputs, the matrix and the year, trained on the validation predictions. Its threshold is chosen on out-of-fold scores by the 80/80 rule. For the reference, which has no chemical outputs, the label is a threshold on its predicted sum; a check gives it the same kind of classifier.
+
+\textbf{Champion.} Among the models whose label reaches 80/80 on validation and test, the benchmark promotes the one with the lowest test RMSE of the served sum. The \emph{reference}, gradient boosting of the sum itself, is shown for comparison but cannot name chemicals and is never a candidate. Because the rule looks at test rates, both label rates are reported with bootstrap intervals; on validation rates alone, the same model would be chosen.
 
 \subsection{Split and evaluation}\label{sec:eval}
+\textbf{Split.} All measurements of a station stay on one side (\code{GroupShuffleSplit}, seed 42): 20\% of the stations form the test set, 10\% of the rest the validation set. This yields 524,972 fit, 58,144 validation and 147,520 test rows (10,542 test stations). All models are evaluated on the same test rows. The split served all six benchmark rounds, so the test set is not untouched across rounds.
 
-\textbf{Station-grouped split.} All measurements of a station (\code{name}) stay on one side
-(scikit-learn \code{Group}\-\code{Shuffle}\-\code{Split}, seed 42). 20\% of the stations form the test set; 10\% of the remaining
-stations form the validation set for early stopping. This yields 526,240 training, 57,034
-validation and 145,892 test rows (42,168 training and 10,543 test stations). All models in this
-report are evaluated on exactly the same test rows.
+\textbf{Metrics.} RMSE, MAE and $R^2$ of the served sum on the $\log(1+y)$ scale, on every test row; for the label, the share of green samples labelled green and of samples with PFAS labelled not green; per chemical, the ROC AUC of the panel and of the detection and the RMSE of the level. Intervals come from 1,000 paired bootstrap draws of whole test stations~\cite{efron1979bootstrap}.
 
-\textbf{Metrics.} RMSE, MAE and $R^2$ on the $\log(1+y)$ scale. An MAE of $m$ means that a typical
-prediction is off by a factor of about $e^{m}$ for values well above 1~ng/l. For the hurdle models we
-also report the ROC AUC of the detection probability. Errors are broken down per matrix.
+\textbf{Reference points.} A \emph{dummy} predicts every chemical by its training rates and mean level. Three rows are not trained models: \emph{nearest measurements} (the mean of the 25 nearest training rows of the same matrix), \emph{always 0}, and the \emph{station-mean yardstick}, which predicts every test row by the mean of its own station and marks roughly what the place itself explains.
 
-\textbf{Uncertainty.} Measurements of one station are not independent, so we resample whole test
-stations: 1,000 bootstrap draws of the 10,543 test stations, and the 2.5th and 97.5th percentiles
-of each metric form the 95\% interval~\cite{efron1979bootstrap}.
-
-\textbf{Reference points.} Next to the dummy model (training mean) we report two rows that are not
-models: \emph{always 0} (the most frequent value) and the \emph{station-mean ceiling}, which predicts
-every test row by the mean of its own station. Because our features are constant per station, no
-model with these inputs can beat this ceiling; it uses the test labels and only marks the upper
-bound.
-
-\textbf{Leakage check.} We split the test rows into those whose coordinates also occur in the
-training data (same features as a training row) and those at unseen coordinates, and compare the
-errors (Section~\ref{sec:leakage}).
-
-\textbf{Like-for-like baselines.} The logged baseline runs used an older version of the feature
-table (741,616 rows, before the switch to the 26H.DENG features). For this report, the dummy model
-and gradient boosting were refitted with the logged settings on the current table and split
-(\code{docs/report/analysis.py}); nothing of this refit was logged to MLflow. The logged values are
-given in the caption of Table~\ref{tab:models}.
+\textbf{Controls.} The reference is cheap to refit, so it carries most of the further checks (full list in Appendix~\ref{app:methods}):
+\begin{itemize}
+  \item \emph{Ablation}: the reference refitted with only the matrix and the year, only the source features, or one block of features; and permutation importance of the same blocks.
+  \item \emph{Spatial folds}~\cite{roberts2017cv}: five folds of whole stations, whole locations, squares of 10 or 50~km, and five regions whose training rows keep 25~km from them.
+  \item \emph{Geography control}: the same folds with the coordinates in place of the sources, and with both, in the spirit of Hengl et al.~\cite{hengl2018rfsp}. If the sources only stand for the place, the coordinates do as well.
+  \item \emph{Time, sampling and target}: training up to 2024 and testing on 2025--2026; leaving out the ICPE self-evaluations; and the sum of 18 of the 20 PFAS of the EU directive as the target.
+\end{itemize}
 
 \subsection{Models}\label{sec:models}
+The models were built as a sequence of iterations (Table~\ref{tab:iterations}). All except the reference predict per chemical.
 
-The models were built as a sequence of iterations; each one answers a weakness of the previous one
-(Table~\ref{tab:iterations}).
+\textbf{Gradient boosting (iteration 0).} The histogram-based gradient boosting of scikit-learn~\cite{pedregosa2011sklearn} (HGB), in the style of LightGBM~\cite{ke2017lightgbm}. The reference fits it to the sum. The per-chemical model fits three of them per chemical: where it is analysed, whether it is detected and its level. A part with fewer than 100 examples of a class predicts its training rate instead, so only 50 of the 132 chemicals get their own detection model.
 
-\begin{table}[ht]
+\textbf{Neural models (iterations 1--5).} All end in the same per-chemical hurdle heads~\cite{mullahy1986hurdle} and stop early on the validation RMSE. They differ in how they read the sources. The simple CNN treats the 140 features as one sequence. The optimized CNN encodes each source group with the same weights. The source transformer turns the 20 groups into tokens that interact through self-attention~\cite{vaswani2017attention}, and the facility transformer reads up to 32 single facilities as an unordered set~\cite{lee2019set}. The optimized source transformer uses the settings that a search on the validation stations found and is retrained on all training stations; iterations 1--4 use fixed defaults. Appendix~\ref{app:models} gives the architectures, the loss and the training settings.
+
+\begin{table}[tb]
 \centering\small
-\caption{Model iterations. All share target, split and metrics. ``Matrix'' and ``year'': whether
-the sample matrix and the year are inputs.}
+\caption{The final models (notebooks \code{notebooks/training/01}--\code{06}). Parameters: trainable parameters of the neural models.}
 \label{tab:iterations}
-\begin{tabularx}{\linewidth}{@{}l l X c c l@{}}
+\begin{tabularx}{\linewidth}{@{}l l X r@{}}
 \toprule
-\# & Model & Input & Matrix & Year & Status \\
+\# & Model & Input and role & Parameters \\
 \midrule
-0 & Gradient boosting & 80 features & -- & -- & evaluated \\
-1 & Simple1DCNN & 80 features as one sequence & -- & -- & evaluated \\
-2 & OptimizedCNN & $20\times4$ source grid & \checkmark & -- & evaluated, champion \\
-2b & OptimizedCNN + year & $20\times4$ source grid & \checkmark & \checkmark & implemented, not run \\
-3 & SourceTransformer & 20 source-group tokens & \checkmark & \checkmark & implemented, not run \\
-4 & FacilityTransformer & up to 32 facility tokens & \checkmark & \checkmark & implemented, not run \\
+0 & Dummy per chemical & training rates and mean level per chemical & -- \\
+0 & HGB, sum (reference) & 140 features, matrix, year; predicts the sum directly & -- \\
+0 & HGB per chemical & 140 features, matrix, year; three boosting models per chemical & -- \\
+1 & Simple CNN & 140 features as one sequence & 61,772 \\
+2 & Optimized CNN & $20\times7$ source grid & 260,216 \\
+3 & Source transformer & 20 source-group tokens & 91,564 \\
+4 & Facility transformer & up to 32 facility tokens & 92,908 \\
+5 & Optimized source transformer & 20 source-group tokens, tuned on validation & 92,044 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Iteration 0, gradient boosting.} \code{HistGradientBoostingRegressor}~\cite{pedregosa2011sklearn},
-a histogram-based gradient boosting in the style of LightGBM~\cite{ke2017lightgbm}: up to 200
-iterations, learning rate 0.1, 31 leaves, early stopping on 10\% of the training rows. It needs no
-scaling and handles the skewed counts natively, which makes it the strongest classical baseline
-for tabular data~\cite{grinsztajn2022trees}.
+\subsection{Tools and application}\label{sec:app}
+The models are written in Python with scikit-learn and PyTorch~\cite{paszke2019pytorch} and trained in Jupyter notebooks on an Apple M4 Max; every run is logged to MLflow~\cite{zaharia2018mlflow}, public at \url{https://mlflow.darker.dev}. The data stay in BigQuery; MLflow, the API and the web application run on a self-hosted server. Appendix~\ref{app:stack} lists the technology stack, the reproducibility notes and the costs.
 
-\textbf{Iteration 1, Simple1DCNN.} The 80 features are treated as a one-channel signal of length 80:
-three blocks of \code{Conv1d} (32, 64, 64 channels, kernel 5), batch normalisation, ReLU and max
-pooling, then global average pooling and a dense head (35,585 parameters). Inputs are
-median-imputed and standardised; loss is the MSE; Adam with learning rate $10^{-3}$, batch 512, early
-stopping after 5 epochs without improvement.
+The result is a public web application at \url{https://pfas.darker.dev}. It tells the findings in ten scrolled chapters over one map of France and then hands the map to the visitor. The map colours places by their measurements unless the visitor switches to predictions. Clicking any point shows the nearest sources, the level the champion expects there with its 80\% interval, the chance of a detection, and a link to report a wrong prediction. The levels use the EU limits of 100 and 500~ng/l as thresholds, and the map gives no health advice.
 
-\textbf{Iteration 2, OptimizedCNN.} The design follows a review of the feature table; every choice
-answers a measured property of the data:
+\subsection{Assumptions and simplifications}
+Proximity is a straight-line distance; hydrology, flow direction and emission pathways are ignored, so the models describe association, not causation. Source sites carry no dates, so a facility that closed before a sample was taken still counts. The served value is what a typical laboratory would measure, not the total of all PFAS. Values below the detection limit count as 0. One split with one seed is used. Appendix~\ref{app:methods} has the full list.
+
+% =========================================================
+\section{Results}\label{sec:results}
+\subsection{Model comparison}
+Table~\ref{tab:models} compares the eight models on the same 147,520 test rows, and Figure~\ref{fig:labels} shows the two rates of the green label. Appendix~\ref{app:results} holds the full discussion, the bootstrap intervals and the fit checks.
+
+\begin{table}[tb]
+\centering\small
+\caption{Test metrics of the final models on the $\log(1+y)$ scale (logged MLflow metrics). RMSE, MAE and $R^2$: the served sum on every test row. Own panel: RMSE of the sum over each sample's real panel (rows with a known panel). Green, PFAS: share of the test samples without and with detected PFAS that the green label gets right. 80/80: both rates reach 80\% on validation and test. Below the line: reference points that are not models.}
+\label{tab:models}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc}
+\toprule
+Model & RMSE & Own panel & MAE & $R^2$ & Green & PFAS & 80/80 \\
+\midrule
+Dummy per chemical & 1.941 & 1.591 & 1.726 & $-0.195$ & 66.8\% & 81.0\% & no \\
+HGB, sum (reference) & 1.374 & -- & 0.849 & 0.401 & 75.5\% & 84.4\% & no \\
+\textbf{HGB per chemical (champion)} & 1.460 & 1.252 & 0.925 & 0.324 & 81.0\% & 81.1\% & yes \\
+Simple CNN & 1.542 & 1.304 & 0.942 & 0.246 & 75.8\% & 80.7\% & no \\
+Optimized CNN & 1.532 & 1.282 & 0.986 & 0.256 & 77.3\% & 80.5\% & no \\
+Source transformer & 1.524 & 1.287 & 0.986 & 0.263 & 77.6\% & 77.1\% & no \\
+Facility transformer & 1.561 & 1.309 & 1.006 & 0.228 & 74.8\% & 79.0\% & no \\
+Optimized source transformer & 1.449 & 1.140 & 0.842 & 0.334 & 77.6\% & 80.9\% & no \\
+\midrule
+\textit{Always 0} & 2.007 & & 0.934 & $-0.277$ & & & \\
+\textit{Station-mean yardstick} & 1.233 & & 0.656 & 0.518 & & & \\
+\textit{Nearest measurements} & 1.552 & & 0.889 & 0.236 & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \begin{itemize}
-  \item The 80 features are 20 source groups $\times$ 4 values, and the column order is only
-    alphabetical. The input is therefore reshaped to a $20\times4$ grid and encoded with kernel-1
-    convolutions (32, 32 channels) whose weights are shared across all sources, plus a learned
-    8-dimensional source embedding. A wider kernel would mix sources that are neighbours only by
-    name.
-  \item The encoded sources are flattened (which source contributes what) and max-pooled (the
-    strongest single source), then joined with a 4-dimensional matrix embedding and passed through a
-    dense trunk (256, 128 units, dropout 0.2).
-  \item 71\% of the targets are exactly 0. The model is a hurdle model~\cite{mullahy1986hurdle} with
-    two heads on the trunk: $p = P(y>0)$ and the level $\ell$ of $y$ given $y>0$. The prediction is
-    the expectation $\hat{y} = p\cdot\max(\ell,0)$. The loss is
-    \[
-      \mathcal{L} = \mathrm{BCE}\bigl(p, \mathbb{1}[y>0]\bigr) + \lambda\,\mathrm{MSE}\bigl(\ell, y \mid y>0\bigr),\qquad \lambda=1,
-    \]
-    and the head biases start at the log-odds of the non-zero rate (0.231) and the mean non-zero
-    level (3.29) of the training data.
-  \item Stations are measured 1 to 1,012 times. Each row is weighted by
-    $1/\sqrt{n_\text{station}}$ (normalised to mean 1), so frequently sampled stations do not
-    dominate the loss.
+  \item \textbf{Only the per-chemical gradient boosting passes the label rule}, and narrowly: 81.0\% of the green and 81.1\% of the PFAS samples are right (95\% intervals 79.9--82.2\% and 79.4--82.9\%), so the pass cannot be told apart from a narrow miss. It holds for the older years only: on the 16,161 test rows from 2025--2026, the years the map serves, only 65.7\% of the green samples are shown green.
+  \item \textbf{The direct sum is more accurate.} The reference has the lowest RMSE (1.374, $R^2$ 0.401); the champion's is 0.086 higher (interval 0.061 to 0.110). Predicting the chemicals one by one costs accuracy on the total and in return gives the composition.
+  \item \textbf{The reference's label misses the rule} (75.5\% of the green samples). With the same kind of classifier as the per-chemical models it still misses, by 1.3 points, so the label design may account for part of the champion's pass.
+  \item \textbf{The optimized source transformer comes close.} Its RMSE does not differ clearly from the champion's ($-0.011$, interval $-0.031$ to $+0.009$), but its label shows only 77.6\% of the green samples green.
+  \item \textbf{The other neural models are clearly worse} than the champion (by 0.064 to 0.100). The facility transformer does not even beat the mean of the nearest measurements (RMSE 1.561 against 1.552).
 \end{itemize}
-Training uses AdamW~\cite{loshchilov2019adamw} (learning rate $10^{-3}$, weight decay $10^{-4}$) with
-a one-cycle schedule~\cite{smith2019superconvergence}, batch 1,024, at most 40 epochs and early
-stopping after 6 epochs without a better validation RMSE; the weights of the best epoch are
-restored. The model has 209,038 parameters.
 
-\textbf{Iteration 2b, year as context.} Because the detection rate rises with testing intensity
-(Figure~\ref{fig:data}), the standardised year is added as a context input to the trunk. All other
-settings stay the same, so the difference measures the effect of the year alone. The same
-comparison is prepared for gradient boosting.
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/label_rates.png}
+\caption{Green label on the test split: share of the green samples shown green against the share of the PFAS samples not shown green, with 95\% intervals over resampled test stations (\code{generated/label\_bootstrap.csv}). Only the champion lies in the 80/80 corner, and both of its intervals reach below 80\%.}
+\label{fig:labels}
+\end{figure}
 
-\textbf{Iteration 3, SourceTransformer.} The 20 source groups become tokens
-(a linear projection of the nearest distance and the three counts, plus a source embedding), together with
-special tokens for \code{[CLS]}, the matrix and the year. Two pre-norm self-attention
-blocks~\cite{vaswani2017attention} (model width 32, 4 heads, feed-forward 128, dropout 0.1) let the
-groups interact (``a waste site 2~km away matters more if an airport is also nearby''). The
-\code{[CLS]} output feeds the same hurdle heads. The attention weights of \code{[CLS]} and
-permutation importance are prepared to answer RQ3.
+\textbf{Per matrix.} The reference has the lowest error in the five largest matrices (Table~\ref{tab:permatrix}, Appendix~\ref{app:results}). Within single matrices all models explain much less than the pooled $R^2$, which includes the differences between matrices: the champion explains 24\% in surface water, 16\% in groundwater and 23\% in drinking water, the reference 31\%, 29\% and 28\%. In wastewater, both do worse than the matrix's own mean.
 
-\textbf{Iteration 4, FacilityTransformer.} The source-group features summarise every group by its
-nearest distance and three counts and so lose which facility lies where. This model reads the
-facility tokens directly: up to 32 facilities within 100~km, each embedded from its group,
-category, type and distance rank plus a linear projection of $\log(1+\text{distance})$ and the
-bearing. Empty slots are masked. Attention over an unordered set of variable size is exactly the
-setting of the Set Transformer~\cite{lee2019set}, which a CNN cannot handle.
+\textbf{Per chemical.} For the chemicals detected at least 100 times in the test split, the champion knows best where a chemical is analysed (median AUC 0.921) and whether it is detected (0.862); its level has a median RMSE of 0.858 (Table~\ref{tab:chemicals}). Over all chemicals its median detection AUC falls to 0.638, because the rare chemicals are constants; the neural models share what they learn across chemicals and keep 0.79 to 0.83.
+
+\subsection{Levels on the map and calibration}\label{sec:levels}
+The map shows four levels for water samples (Figure~\ref{fig:levels}). The champion shows 81\% of the samples below detection as green and 78\% of those detected below 100~ng/l at the right level. Elevated and high samples are mostly shown as detected below 100~ng/l (80\% and 67\%), and 13\% and 7\% of them even as below detection, a false reassurance that the 80/80 rule does not see. The model pulls high values towards the middle, so the predicted map cannot point out hotspots. This is one reason why the map shows measurements first.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/level_confusion.png}
+\caption{Champion: measured against predicted map level of the water samples of the test split. Each row adds up to 100\%.}
+\label{fig:levels}
+\end{figure}
+
+\textbf{Calibration.} The served sum is too high on average (1.18 predicted, 0.93 measured, log scale). A monotone recalibration fitted on the validation stations removes this bias and lowers the test RMSE from 1.460 to 1.423, which cuts the gap to the reference from 0.086 to 0.049. It is not yet served on the map (Appendix~\ref{app:results}).
+
+\textbf{Hit rate for monitoring.} The success measure of the canvas ranks the test stations by the champion's mean prediction and asks how many of the top 10\% are truly high, here with at least one test sample above 100~ng/l. Over the 10,454 test stations with water samples, 50.1\% of the top 10\% are high (95\% interval over 1,000 draws of resampled stations: 47.1--53.3\%), against 14.4\% of all stations, 3.5 times the rate of a random choice. Part of this gain only separates the water types. Within groundwater the hit rate is 24.9\% against 6.8\%, within surface water 52.0\% against 38.1\% and within drinking water 3.9\% against 1.0\%; in wastewater (32 stations in the top 10\%) the difference is not clear. The reference ranks better (55.8\% over all water). The ranking can thus help to prioritise sampling, although the predicted levels cannot point out hotspots. The threshold is applied to \code{pfas\_sum}, not to the 20 PFAS of the directive, and no hit rate was computed for sediment, soil and biota.
+
+\subsection{Location leakage}\label{sec:leakage}
+A quarter of the test rows (25.2\%) lie at coordinates that also occur in the training data under another station name. Every learned model is better there: the champion has an RMSE of 1.256 against 1.523 at unseen coordinates, the reference 1.140 against 1.444. At unseen coordinates the ranking holds, and the champion still explains 31.3\% of the variance (Figure~\ref{fig:leakage}, Appendix~\ref{app:results}). The headline numbers are therefore somewhat optimistic but not an artefact of the leakage.
+
+\subsection{Ablation and spatial validation}\label{sec:ablation}
+\textbf{What proximity adds.} With only the matrix and the year, the reference explains 22.9\% of the variance on the benchmark split, with only the 140 source features 13.0\%, and with both 41.0\%. The sources therefore add 18.1 points. Folds of whole stations give the same picture, so the split is not a lucky draw; with whole 50~km squares held out, the gain falls to 12.6 points (Table~\ref{tab:controls}; all folds in Table~\ref{tab:ablation}).
+
+\begin{table}[!tb]
+\centering
+\small
+\caption{All controls at a glance: $R^2$ of gradient boosting with four input sets. Every set includes the matrix and the year; \emph{Sources} adds the 140 source features, \emph{Coord.} the coordinates, \emph{Both} both. The rows reuse Table~\ref{tab:ablation} and \code{generated/controls.json}, \code{eu20.json} and \code{champion\_geography.json}.}
+\label{tab:controls}
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Control (what is held out) & Matrix, year & Sources & Coord. & Both \\
+\midrule
+Station folds (whole stations) & 0.227 & 0.412 & 0.417 & 0.421 \\
+50~km squares (whole squares) & 0.221 & 0.347 & 0.369 & 0.370 \\
+Regions with a 25~km buffer (5 regions) & 0.146 & 0.112 & 0.176 & 0.224 \\
+Later years (fit to 2024, test 2025--2026) & 0.029 & 0.112 & 0.115 & 0.122 \\
+Without the ICPE self-evaluations (test split) & 0.199 & 0.418 & 0.437 & 0.434 \\
+18 of the EU-20 PFAS as the target (test split) & 0.242 & 0.353 & 0.363 & 0.358 \\
+Served per-chemical model (test split) & 0.017 & 0.324\textsuperscript{a} & 0.310 & -- \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\footnotesize \textsuperscript{a} Logged benchmark run; the other values of this row are refits, which differ from a logged run by about 0.01.}
+\end{table}
+
+\textbf{Sources or geography?} Twenty distances to fixed sites can locate a place much as its coordinates do. With the coordinates in place of the sources, the reference explains as much: 0.417 against 0.412 with station folds and 0.369 against 0.347 with 50~km squares. Adding the sources to the coordinates gains at most 0.004, less than the variation between folds. The served model shows the same pattern (0.310 against 0.324, about the size of refit noise).
+
+\textbf{Unseen regions and later years.} Far from any training sample the evidence is mixed: pooled over five regions, the sources raise the coordinates from 0.176 to 0.224, but they gain in three regions and lose in two, too few to decide. Trained up to 2024 and tested on 2025--2026, the reference explains only 11\% of the variance; the sources add 8 points over the matrix and the year, as much as the coordinates do. The picture is also the same without the ICPE self-evaluations and with 18 of the EU-20 PFAS as the target, so it depends neither on the sampling at the plants nor on the pesticides in the sum.
+
+\textbf{Which sources and distances.} The distance to the nearest site carries almost all of the gain on its own (+0.178 of $R^2$); the counts at 5--50~km add a regional picture and the counts within 2~km almost nothing, but only 3\% of the samples have a site within 1~km. On their own, the widespread groups (all presumptive sites, sewerage, waste management) carry the most signal; in the full model, textile finishing, fire-fighting training, producers and plastics carry the most that no other group has (Table~\ref{tab:groups}, Appendix~\ref{app:results}).
+
+\subsection{Application}\label{sec:app-results}
+Figure~\ref{fig:app-map} shows two cards of the application as served on 20 December 2026. They also show the limit of the prediction layer: the lab found no PFAS at the right-hand place, but the model predicts 5.1~ng/l there. The interval comes from the champion's test residuals in the matrix and is not a calibrated forecast. In the automated checks, all performance budgets held on a synthetic snapshot (the free map was interactive 432~ms after a cold load, budget 1.5~s), and the accessibility checker found no WCAG~2.2~AA violation (Appendix~\ref{app:results}).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.4\linewidth]{figures/app_whatif_card.png}\hspace{0.05\linewidth}
+\includegraphics[width=0.4\linewidth]{figures/app_inspector_card.png}
+\caption{Two cards of the free map near Lyon (cropped screenshots). Left: the what-if card for a point without measurements (drinking water, 2026). Right: the card of a measured place, with what the lab found and what the model predicted for that sample. The nearest facilities come from the public registries and are listed as context; the map does not attribute a level to any of them (Section~\ref{sec:conclusions}).}
+\label{fig:app-map}
+\end{figure}
+
+\subsection{Answers to the research questions}
+\textbf{RQ1 (variation explained by proximity).} At unseen stations, proximity to the source groups adds about 18 percentage points of explained variance to the 23\% that the matrix and the year explain alone (13 points when whole 50~km squares are held out, none in the buffered regions). It is not more than the location: the coordinates explain as much, and the sources add at most 0.004 of $R^2$ to them within the sampled area, 0.007 on later years and an inconclusive 0.049 over five held-out regions. Proximity explains a real share of the variation at new stations, but its signal cannot be separated from where a sample was taken.
+
+\textbf{RQ2 (model family).} For the sum, gradient boosting predicts best. Among the models that predict each chemical, the tuned attention model over source groups is as accurate as gradient boosting, but only gradient boosting's green label reaches 80/80, narrowly. Attention over single facilities is the weakest learned model. With one seed per model and only iteration~5 tuned, the comparison is confounded by unequal tuning; it agrees with benchmarks on tabular data~\cite{grinsztajn2022trees} for the sum only.
+
+\textbf{RQ3 (source groups and distances).} The distance to the nearest site of each group carries almost all of the signal, followed by the number of sites at 5--50~km. Given all other inputs, textile finishing, fire-fighting training, producers and plastics carry the most information of their own. The compass bearing to a facility carries almost none (Table~\ref{tab:importance}). The dominance of the distance agrees with the European surface-water model~\cite{zhao2025europe}. As the coordinates carry the same signal, these are associations of a region's industry with its PFAS levels, not effects of single sites.
+
+\textbf{RQ4 (composition).} Where a chemical is analysed is predicted well (median AUC 0.92 over the chemicals detected at least 100 times), whether it is detected fairly well (0.86), and its level with a log RMSE of about 0.86. Rare chemicals cannot be learned one by one. Predicting the chemicals one by one costs 0.086 RMSE on the total. Part of this is the unknown panel, part is calibration: after recalibration, 0.049 remain.
+
+% =========================================================
+\section{Risks, ethics and human oversight}\label{sec:risk}
+\textbf{Risk class.} I treat the map as a limited-risk system under the EU AI Act~\cite{eu2024aiact}: it makes no decisions about people and is not a use listed in Annex III, but its estimates are public, so every prediction is labelled as a model output. Use as a safety component in the supply of water would be high risk and need a new assessment. This is my own assessment, without legal review.
+
+\begin{itemize}
+  \item \textbf{False reassurance.} A place shown green can still contain PFAS (Section~\ref{sec:levels}). The map colours by measurement by default, shows the 80\% interval and gives no health advice. The green label for current years remains the largest open risk, because it misses the 80/80 rule on 2025--2026.
+  \item \textbf{Reputation.} A presumptive site is one where testing has not confirmed PFAS, and a company name next to a high value can still harm its operator. Facilities are therefore listed by distance only, as context, and no level is attributed to them.
+  \item \textbf{Bias.} Authorities and operators choose where to sample, and a third of the French measurements lack coordinates. Predictions are weakest where few samples exist, and the map does not mark these places.
+  \item \textbf{Privacy and licensing.} The data describe places, not people. PDH states no licence; the tap-water and surface-water sources carry open licences that require attribution, but for ADES, ICPE and the remaining sources I could not confirm one. The export is therefore not redistributed, and the map credits its sources.
+\end{itemize}
+
+\textbf{Human oversight.} The model informs and does not decide. A model reaches the map only through a promotion with a serving check, the card of a measured place shows the laboratory result next to the prediction, and every what-if card links to a report of a wrong prediction. An authority should use the ranking only to choose where to measure next; the measurement is the basis for any action.
+
+% =========================================================
+\section{Conclusions}\label{sec:conclusions}
+\textbf{Summary.} I turned the PFAS Data Hub into verified spatial features, compared eight models on one station-grouped evaluation, ran controls for space, time and target, and published the result as a public map. Gradient boosting per chemical is the only model whose label meets the 80/80 rule, narrowly and not on 2025--2026; it serves the map, and its test RMSE of 1.460 meets the technical target of the AI project canvas (below 1.50). For planning where to sample, half of the 10\% of stations that it ranks highest are truly high, against 14\% of all stations. The goal is reached only in part, because the label fails on the most recent years and the served sum is not yet recalibrated. The key takeaway: the industry around a place adds 18 points of explained variance at new stations, but the location adds as much. The map therefore shows measurements first and does not say that a nearby site causes a level.
+
+\textbf{Limitations.}
+\begin{itemize}
+  \item \textbf{Association, not cause.} The source signal cannot be separated from location, and many source sites are presumptive. The model must not be used to name polluters or to judge a specific water supply.
+  \item \textbf{Target and panels.} The target counts fluorinated pesticides and a drug, and about 80\% of its mass is TFA, which is not one of the 20 PFAS of the EU directive, so the comparison with the directive's limits is indicative only. Panels grew over time, and values below the limit count as 0; methods for censored data~\cite{helsel2012censored} were not used.
+  \item \textbf{Evaluation.} The models are compared on one split that was seen in every round; only the reference was rerun under all spatial folds. The bootstrap ignores that nearby stations are correlated, so its intervals are too narrow. Iterations 1--4 are untuned, and 105 of the champion's 227 boosting models stop at the iteration cap.
+  \item \textbf{Coverage and time.} The map serves predictions for 2026, a year for which the temporal hold-out shows little skill: the label should not be shown for current years without a refit on recent data. It also predicts for every point in France, without an analysis of where the inputs resemble the training data~\cite{meyer2021aoa}.
+\end{itemize}
+
+\textbf{Lessons learned.} The decisive results came from controls, not from larger models: the coordinate control changed the interpretation more than all neural architectures together, and it should have been run in the first round, not the last. A hold-out kept back until the end would also have been cleaner.
+
+\textbf{Future work.}
+\begin{enumerate}
+  \item Benchmark all models on folds of whole locations or 50~km squares and on a hold-out of the latest year, so that the champion rule no longer rests on one split and on test rates.
+  \item Serve the recalibrated sum, tune the per-chemical gradient boosting and share information across rare chemicals, as the neural models do.
+  \item Add hydrological context (river network, flow direction, aquifer), so that ``downstream of a source'' can be distinguished from ``near a source''; this is the most direct way for the sources to carry information that the coordinates do not.
+\end{enumerate}
+
+% =========================================================
+\newpage
+\section{References}
+
+\renewcommand{\refname}{\vspace{-2em}}
+\bibliographystyle{plainnat}
+{\singlespacing\setlength{\bibsep}{4pt}\bibliography{references}}
+
+% =========================================================
+\newpage
+\appendix
+
+\section{Abbreviations and terms}\label{app:abbr}
+{\small\setlength{\parskip}{0pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth} X@{}}
+26H.DENG & The Data Engineering module of the same semester, which built the data pipeline (\code{pfas\_import}). \\
+80/80 rule & A model's green label must get at least 80\% of the samples without and 80\% of those with PFAS right; only such a model can be served. \\
+AUC & Area under the ROC curve: how well a probability separates two classes (0.5 chance, 1 perfect). \\
+Champion & The model served on the map (MLflow alias \code{champion}). \\
+CNN & Convolutional neural network. \\
+Expected panel & The chemicals a laboratory at a place would probably analyse, predicted per chemical. \\
+Fit, validation, test & Fit rows train the models; validation rows (other stations) steer early stopping of the neural models and the green label; test rows (again other stations) score every model once per round. \\
+Green label & The map's decision that labs at a place would find no PFAS. \\
+HGB & Histogram-based gradient boosting (scikit-learn). \emph{HGB, sum} is the reference, \emph{HGB per chemical} the champion. \\
+ICPE & French classified industrial installations; their self-monitoring lists mostly detections. \\
+MAE, RMSE & Mean absolute error, root mean squared error; always on the $\log(1+y)$ scale. \\
+Matrix & What was sampled: surface water, groundwater, drinking water, wastewater, sediment, biota (living organisms such as fish) and others. \\
+MLflow & Tool that records every training run and holds the model registry. \\
+MPS & Apple's GPU backend for PyTorch. \\
+Panel, own panel & The chemicals a laboratory analysed in a sample; the own panel is that real list, in contrast to the expected one. \\
+PDH & PFAS Data Hub, the open European collection of PFAS measurements and potential sources (CNRS). \\
+PFAS & Per- and polyfluoroalkyl substances. \\
+$R^2$ & Share of the variance explained (1 perfect, 0 no better than the mean). \\
+Reference & HGB fitted to the sum directly; the most accurate model of the sum, but it cannot name chemicals. \\
+RQ1--RQ4 & The research questions (Section~\ref{sec:intro}). \\
+Source group & One of 20 kinds of potential PFAS sources, such as producers, known users, airports or textile finishing. \\
+Served sum & The value the map shows for a place: the sum over the expected panel (Section~\ref{sec:methods}). \\
+Station & A sampling point, identified by its name; all its measurements stay on one side of the split. \\
+TFA & Trifluoroacetic acid, a very short-chain PFAS. \\
+WCAG & Web Content Accessibility Guidelines. \\
+$\pi_c$, $p_c$, $\ell_c$ & For chemical $c$: the probability that it is analysed, that it is detected if analysed, and its level $\log(1+\text{value})$ if detected. \\
+\end{tabularx}}
+
+\section{Details on data and methods}\label{app:data}
+\begin{table}[htbp]
+\centering\small
+\caption{Studies that link PFAS measurements or contamination to potential sources, and this project.}
+\label{tab:sota}
+\setlength{\extrarowheight}{3pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.17\linewidth} >{\raggedright\arraybackslash}p{0.2\linewidth} >{\raggedright\arraybackslash}p{0.17\linewidth} >{\raggedright\arraybackslash}X@{}}
+\toprule
+Study & Data & Target & Method and finding \\
+\midrule
+Salvatore et al.~\cite{salvatore2022presumptive} & US, inventory of likely sources & presumed contamination & rule-based map of 57,412 sites; covers 72\% of 500+ known sites \\
+Cordner et al.~\cite{cordner2024europe}, PDH~\cite{martinon2026pdh} & Europe, measurements and sources & known and presumed sites & expert-reviewed mapping; the data of this project \\
+Hu et al.~\cite{hu2016drinking} & US drinking water & detection and level & site counts per watershed predict how often and how much PFAS is detected \\
+Hu et al.~\cite{hu2021wells} & 2,300 private wells (US) & detection, concentration & random forests; AUC 0.74--0.86, but 2--52\% of the variance of the concentration \\
+Tokranov et al.~\cite{tokranov2024groundwater} & US groundwater & occurrence & gradient boosting with distance to potential sources, land use, soil and well data \\
+Zhao et al.~\cite{zhao2025europe} & surface water, 44 European countries & concentration, ecological risk & interpretable machine learning, 2~km map; distance to the nearest point source most important \\
+Ackerman Grunfeld et al.~\cite{ackermangrunfeld2024global} & 45,000 samples, 273 studies, worldwide & concentration against guidance values & synthesis; routine panels underestimate the burden \\
+Hengl et al.~\cite{hengl2018rfsp} & any spatial variable & any & random forests with distances to observations match kriging \\
+This project & France, 730,636 samples, all matrices & log sum and every chemical & gradient boosting, CNNs and transformers; station-grouped test; for the reference, spatial folds and a control with coordinates \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Data exploration}
+The models use the raw export of 10~December 2026 (latest sample 27~October 2026). It has 1,334,595 rows, of which 1,103,145 are in France: 1,101,607 measurements and 1,538 source sites. PDH also adds old samples to later exports. An earlier snapshot of 1~November 2026, whose latest sample is from 31~August 2026, is described in the project's dataset datasheet. This export has 8,925 more French measurements than that snapshot, but only 889 of them were sampled after 31~August 2026; the rest are older samples added since. The French measurements come mainly from four public datasets: the tap-water monitoring of the Ministry of Health (\code{france\_eaurob}, 404,677 rows), the surface-water portal Naïades (343,418), the groundwater portal ADES (319,123) and industrial self-evaluations reported to the regional authorities (\code{France - ICPE}, 32,484). The French source sites are unchanged: 5 PFAS production sites of 4 operators, 27 known PFAS users and 1,506 presumptive sites (airports, military sites, fire-fighting training, waste and wastewater sites, and industrial sectors such as textile finishing, metal treatment, paper and plastics). The data describe places, not people. Licensing and governance were assessed in the dataset datasheet: the export is used for academic purposes, cited, and not redistributed as a file; the public map shows single measurements, credited to PDH and to the public monitoring programmes they come from.
+
+\textbf{Drift over time.} The share of samples with PFAS above the limit rises from 0.8\% in 2010 to 40.6\% in 2024, with 37.7\% in 2025 and 44.4\% in the partial year 2026 (Figure~\ref{fig:data}). The number of samples per year grows from 14,823 (2010) to 79,151 (2024). Over the same period the median panel grew from 14 to 32 analysed substances, so part of this trend is likely more and more sensitive testing. A single substance shows the rise as well, though: apart from 679 samples in 2011, PFOS was detected in 1--4\% of the samples that analysed it in 2014--2015, in about 20\% in 2016--2018 and in about 34\% in 2022--2024 (27\% and 24\% in 2025 and 2026). The trend is therefore not only longer panels; lower detection limits and new stations may still contribute, and the data cannot tell them from more pollution. The step from 3\% to 14\% between 2013 and 2014 comes with a jump from 16,310 to 40,680 rows, so new programmes and stations entered the data at the same time.
+
+\textbf{Panels.} \code{pfas\_sum} adds up whatever a laboratory analysed, and laboratories analyse different lists (median 28 substances). The training rows name 132 analysed substances; 33 of them were never detected there, and only 50 have at least 100 detections and 100 non-detections. Two programmes list mostly detections, so their panel is unknown: the industrial self-evaluations (\code{France - ICPE}, 32,398 rows in the feature table, of 32,484 in the export) and \emph{Ozon l'eau saine} (212 rows). The Ozon rows are all of the soil samples, which is why soil shows no zeros in Table~\ref{tab:matrices}. The substances detected most often include PFOS, PFOA and PFHxA, but also fluorinated pesticides (diflufenican, flufenacet, fluopyram) and a drug (niflumic acid), which PDH lists as PFAS.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/data_overview.pdf}
+\caption{Left: share of samples with \code{pfas\_sum} $>0$ for the six largest matrices. Right: share of samples with \code{pfas\_sum} $>0$ per year (2026 until October).}
+\label{fig:data}
+\end{figure}
+
+\textbf{First signal.} The strongest single features are weak: the Spearman correlation with the target is $-0.170$ for the distance to the nearest presumptive site, $+0.168$ for the distance-weighted density of presumptive sites (2~km scale), and between $-0.153$ and $-0.136$ for the distances to waste management sites, textile finishing, sewerage, refined petroleum production and metal treatment. No single feature explains the level, which motivates models that combine them.
+
+\subsection{Data quality checks}\label{app:quality}
+\begin{itemize}
+  \item \textbf{Recalculation of the target:} \code{pfas\_sum} recomputed from the per-substance results of 50,000 random French measurements matched in 49,999 cases; the exception comes from a national campaign of 2018 whose listed values add up to more than its sum. In \code{pfas\_substances}, the sum of the detected substances matches \code{pfas\_sum} within 1\%
+    for 99.98\% of the samples; the 147 exceptions all come from \emph{Ozon l'eau saine}.
+  \item \textbf{Ranges and completeness:} no negative values and no unparseable French dates; all 1,538 French source sites have coordinates. A place can appear as several records, for example an air base as an airport and as a military site; each record counts in its own group, so such a place adds to two groups. 358,304 French measurements (32.5\%) have no point coordinates, 357,685 of them from \code{france\_eaurob}, which locates tap-water samples only by their distribution zone. Geocoding by city was rejected (too inaccurate for distance bands), so these rows are dropped, as are 142 measurements without a date and 12,525 in the overseas departments; 730,636 measurements remain.
+  \item \textbf{Extremes:} the ten largest values all come from \code{France - ICPE} discharge points next to industrial sites. Nothing in the records marks them as errors, so they are kept, although the largest (a single TFA value of 509,000,000~ng/l, about 0.5~g/l) may well be a unit error that only the reporting site could confirm; the log transform limits the weight of such values.
+  \item \textbf{Automated verification after every publication:} the pipeline step \code{verify} (Section~\ref{sec:pipeline}) runs 178 checks against the five published tables and their history: row counts, sums and date ranges reconciled with the import files, required values present, coordinates inside mainland France, valid targets, units, matrices, dates and distances, and consistent facility tokens and substance rows. On the publication of 12~December 2026, 177 checks pass and one warning is raised on purpose: the feature table gained four metadata columns (\code{dataset\_name}, \code{sample\_id}, \code{n\_substances}, \code{month}) and the check flags every change of the schema.
+  \item \textbf{Repeated samples:} 44,341 rows share station, date and matrix with another row, 31,379 of them with a different result. Each is a sample of its own, and all are kept.
+  \item \textbf{Station identity:} in the published feature table, 6,908 coordinates carry more than one station name and 246 names map to several coordinates. Because the split groups by name, some test rows share coordinates (and therefore features) with training rows. Section~\ref{sec:leakage} measures the effect.
+\end{itemize}
+
+\subsection{Pipeline steps}\label{app:pipeline}
+\begin{enumerate}
+  \item \textbf{Extract:} download \code{full.parquet} from PDH into a raw object-storage bucket (Google Cloud Storage, or SeaweedFS locally).
+  \item \textbf{Transform:} filter to France, drop measurements without coordinates or date, keep mainland France and Corsica, and compute the features:
+    \begin{itemize}
+      \item \emph{Source-group features}: for 20 source groups (tier~1: producers, known users, all presumptive sites; tier~2: 17 presumptive sectors such as airports, fire-fighting training, textile finishing, metal treatment, waste management, sewerage), the haversine distance to the nearest site, the number of sites within 0--1, 1--2, 2--5, 5--25 and 25--50~km, and a density $\sum \exp(-d/2\,\text{km})$ over the sites within 10~km, computed with a BallTree. This gives $20\times7 = 140$ features per measurement.
+      \item \emph{Facility tokens}: the 32 nearest individual facilities within 100~km of every location, with source group, category, type, distance and bearing (as sine and cosine).
+      \item \emph{Substances}: every sample gets a \code{sample\_id}, and a second pass over the raw file writes one row per sample and analysed substance (value, detected). The programme, the month and the panel size (\code{n\_substances}) are kept as metadata, not as features.
+    \end{itemize}
+  \item \textbf{Load:} publish five tables to BigQuery (dataset \code{pfas\_import}): \code{pfas\_features}, \code{pfas\_substances}, \code{pfas\_facility\_tokens}, \code{pfas\_facilities} and \code{pfas\_locations}, each with a history table partitioned by publication date, and record the publication with the hash of the raw file.
+  \item \textbf{Verify:} run the checks listed above; a failed error check turns the run red.
+\end{enumerate}
+
+On the model side, the preprocessing is fitted on the fit rows only: distances are clipped at 100~km (the median distance to the nearest site of a group is 57~km), distances, counts and densities are $\log(1+x)$-transformed and standardised, the matrix becomes an integer index for an embedding, and the year is standardised. Simple1DCNN uses median imputation and standardisation, with the matrix one-hot encoded; the optimized source transformer clips at 1,000~km (Section~\ref{sec:models}). Gradient boosting takes the raw features, the matrix as a categorical feature and the year.
+
+\subsection{Served value, checks and assumptions}\label{app:methods}
+\textbf{Biases of the served value.} The formula mirrors the hurdle structure of the target: zero with probability $1-p_\text{any}$, otherwise a positive log level. It is a plug-in approximation, not an exact expectation: back-transforming a mean log level with $e^{\ell_c}-1$ underestimates the mean level, and the log of an expected sum overstates the expected log (Jensen's inequality). A third bias comes from counting the chemicals as independent: chemicals are often detected together, so $1-\prod_c(1-\pi_c p_c)$ overstates the chance that any is detected. Which bias wins is an empirical question, so the served value is not trusted by construction: it is scored against the measured target like every other prediction, and its calibration is checked in Section~\ref{sec:levels}.
+
+\textbf{Green label.} The map shows a place as \emph{green} (no PFAS detected) or not. The label is a decision layer on top of each model: a gradient-boosting classifier of $\code{pfas\_sum}>0$ on the model's outputs over the expected panel, the matrix and the year, trained on the validation predictions. For the optimized source transformer, which is retrained on all training stations after early stopping (Section~\ref{sec:models}), the label is fitted on the validation outputs of the first-stage model, before the retraining has seen those stations, and then applied to the retrained model. Its threshold is chosen on out-of-fold scores (five station folds) by the \emph{80/80 rule}: only thresholds at which at least 80\% of the samples without detected PFAS are labelled green and at least 80\% of the samples with PFAS are labelled not green qualify, and among them the one with the highest mean of both rates is taken. For the reference, which has no chemical outputs, the label is a threshold on its predicted sum, chosen the same way. The two mechanisms are not equal: the per-chemical label sees many outputs, the reference's only one, so a pass could also reflect the richer label. A check therefore refits the reference and gives it the same kind of classifier, over its prediction, the matrix and the year (\code{analysis.py -{}-label}). The label changes no values.
+
+\textbf{Reference points.} The \emph{dummy per chemical} predicts every chemical by its training rates and mean level, so it serves one value everywhere. The \emph{reference} is gradient boosting of the sum itself on the same inputs as all other models, the best model before per-chemical prediction (Table~\ref{tab:history}). Three rows are not trained models: \emph{nearest measurements}, a geography baseline without sources that gives every test row the mean of the 25 nearest training rows of the same matrix (\code{analysis.py -{}-neighbours}), \emph{always 0} (the most frequent value) and the \emph{station-mean yardstick}, which predicts every test row by the mean of its own station. The source features are constant per station; only the matrix and the year can vary within one. The yardstick uses the test labels, including each row's own value (a station with one test row is predicted exactly), so it is optimistic; it marks roughly what the place itself explains and is a yardstick, not a strict bound.
+
+\textbf{Ablation and spatial validation.} The reference is cheap to refit (28~seconds), so it carries most of the further checks, all with its settings and the script \code{docs/report/analysis.py}; the last two also cover the target and the served model.
+\begin{enumerate}
+  \item \emph{Ablation}: refitted on the same split with only the matrix and the year, with only the 140 source features, and with the matrix, the year and the 7 features of one source group or the 20 features of one kind (for example the distance to the nearest site of every group). The gain over \emph{matrix and year} is what proximity adds; this answers RQ1 and RQ3 without the bias of permutation importance among correlated features.
+  \item \emph{Grouped permutation importance}: whole blocks of columns (all source features, one kind of feature, one source group) are shuffled together across the test rows.
+  \item \emph{Spatially blocked cross-validation}~\cite{roberts2017cv}: five folds over all 730,636 rows whose units are whole stations, whole locations (\code{location\_id}, so no test place shares its inputs with training), or squares of 10~km and 50~km. A place in the middle of a held-out 50~km square has no training sample within 25~km, but places at its edge do.
+  \item \emph{Geography control}: the same folds with the coordinates (latitude, longitude) in place of the source features, and with both, in the spirit of Hengl et al.~\cite{hengl2018rfsp}, who use distances to the observations as inputs (the plain coordinates are the simpler form of that control); if the sources only stood for the place, the coordinates would do as well.
+  \item \emph{Region folds}: k-means splits the locations into five regions; each region is held out once, and training uses only rows more than 25~km from it, so no test place has a training neighbour (a buffered block design in the sense of Roberts et al.~\cite{roberts2017cv}); the $R^2$ of every region is kept, so that two sets of inputs can be compared region by region.
+  \item \emph{Time and sampling design}: the reference trained on the training stations up to 2024 and tested on the test stations from 2025 on (16,161 rows), and the ablation repeated without the ICPE self-monitoring at the plants, whose sampling points sit next to the sources by design. Both use the four input sets of the geography control and are written by \code{analysis.py -{}-controls}.
+  \item \emph{Target validity}: the reference refitted on the sum of 18 of the 20 PFAS of the EU drinking-water directive (Section~\ref{sec:ablation}) instead of \code{pfas\_sum}, which also counts fluorinated pesticides (\code{-{}-eu20}).
+  \item \emph{Coordinate control for the served model}: the per-chemical gradient boosting refitted with the coordinates, the matrix and the year in place of the sources, and with the matrix and the year alone (\code{-{}-champion-geography}); its 4 inputs make it a refit of about 15 minutes instead of 72.
+\end{enumerate}
+
+\textbf{Fit checks.} Early stopping must fire before the epoch cap (otherwise the model may be under-fitted), and the gap between validation and fit RMSE shows over-fitting. For the optimized source transformer the gap must not exceed that of the reference gradient boosting trained on the same fit rows.
+
+\textbf{Assumptions and simplifications.}
+\begin{itemize}
+  \item Proximity is measured as straight-line distance. Hydrology, flow direction and emission pathways are ignored, so the models describe association, not causation.
+  \item Source sites carry no dates; a facility that closed before a sample was taken still counts.
+  \item The served value is what a typical laboratory at a place would measure (the sum over the expected panel), not the total of all PFAS. The chemicals count as independent in the sum.
+  \item The laboratory protocol (programme, panel, month) shapes only the training, as the panel mask and target; it is never an input. Samples with an unknown panel train no chemical.
+  \item Chemicals with fewer than 100 detections are predicted by their training rates in the per-chemical gradient boosting.
+  \item Rows without coordinates (about one third of the French measurements, mostly tap water) are excluded, which under-represents drinking water.
+  \item The hyperparameters of iterations 1--4 were not tuned; iteration 5 was tuned on the validation stations only. One split with one seed is used (with bootstrap intervals).
+\end{itemize}
+\FloatBarrier
+
+\section{Additional results}\label{app:results}
+\subsection{Model comparison in full}
+Figure~\ref{fig:bootstrap} shows the RMSE difference of every model to the champion.
+\begin{itemize}
+  \item \textbf{Only the per-chemical gradient boosting passes the label rule.} Its label gets 81.0\% of the green and 81.1\% of the PFAS samples right on test (95\% intervals over resampled test stations: 79.9--82.2\% and 79.4--82.9\%), and it passed on validation, so the benchmark promoted it to the map. It passes by about one point, and both intervals reach below 80\%: the pass holds on this split but cannot be told apart from a narrow miss. The pass comes from the green side: even the dummy's label catches 81.0\% of the PFAS samples, but shows only 66.8\% of the green samples green. It also holds for the older years only: on the 16,161 test rows from 2025--2026, the years the map serves, the label shows only 65.7\% of the green samples green (PFAS 82.6\%), against 82.6\% and 80.9\% up to 2024 (\code{generated/calibration.json}). Its served sum explains 32.4\% of the variance; the station-mean yardstick reaches 51.8\%. Its MAE is 0.925 over all test rows, most of them without PFAS; over the 28.9\% of rows with detected PFAS it is 1.49, a typical miss of a factor of about 4.4.
+  \item \textbf{The direct sum is more accurate.} The reference has the lowest RMSE (1.374, $R^2$ 0.401); the paired bootstrap puts the champion 0.086 higher (interval 0.061 to 0.110). On the 141,034 rows with a known panel the gap is 0.065 (1.327 against 1.262); the rest comes from the 6,486 ICPE and Ozon rows, on which the per-chemical models are never trained (RMSE 3.19 against 2.88). With each sample's real panel, an oracle input that the reference does not get, the champion (1.252) is slightly better than the reference on these rows. The gain from recalibration (0.037, Section~\ref{sec:levels}) overlaps with these parts, so they do not add up to 0.086. Predicting the chemicals one by one and adding them up over an expected panel thus costs accuracy on the total; in return it gives the composition.
+  \item \textbf{The reference's label misses the rule.} The reference's label shows only 75.5\% of the green samples as green (4.4 to 6.6 points fewer than the champion, paired bootstrap) but catches 84.4\% of the PFAS samples (2.2 to 4.5 points more). It is one threshold on the predicted sum, while the per-chemical models get a classifier over all their outputs (Section~\ref{sec:methods}). With the same kind of classifier, a refit of the reference shows 81.1\% of the green samples green and catches 78.7\% of the PFAS samples (plain threshold on the refit: 79.4\% and 81.4\%); with neither label does it reach 80/80 on validation. The label-matched reference thus misses narrowly, by 1.3 points and without a paired interval, so the label design may account for part of the champion's pass.
+  \item \textbf{The optimized source transformer comes close.} Among the per-chemical models it has the lowest served RMSE (1.449), the lowest MAE (0.842) and the best own-panel RMSE (1.140). Against the champion the difference is $-0.011$ (interval $-0.031$ to $+0.009$), no clear difference. Its label misses the green rate (77.6\%, 2.8 to 4.1 points below the champion) at the same PFAS rate ($-1.6$ to $+1.0$ points), so it cannot become champion. This label was fitted on the first-stage model and applied to the retrained one (Section~\ref{sec:methods}), but it misses 80/80 already on validation, where label and model match; the miss is not an artefact of the retraining.
+  \item \textbf{The other neural models are clearly worse} than the champion (by 0.064 to 0.100) and miss the label rule. The facility transformer is even slightly worse than interpolating the nearest measurements (RMSE 1.561 against 1.552), and four neural models have a higher MAE than always predicting 0 (0.942 to 1.006 against 0.934), as does the champion against the nearest measurements (0.925 against 0.889).
+  \item \textbf{The panel explains part of the remaining error.} The own-panel RMSE exists only for the 141,034 test rows with a known panel; the ICPE self-monitoring at the plants, which holds the largest values, has none. On these rows the champion's served RMSE is 1.327 and falls to 1.252 with each sample's real panel; the transformer's falls from 1.279 to 1.140. Which chemicals a laboratory looks for thus costs 0.08 to 0.14 of RMSE; most of the error is not the panel.
+  \item \textbf{Zeros dominate the MAE.} Predicting always 0 gives an MAE of 0.934, almost that of the champion, but an RMSE of 2.007. The dummy per chemical serves one value everywhere and is worse than the mean ($R^2$ $-0.195$).
+\end{itemize}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/bootstrap.png}
+\caption{Test RMSE of every trained model minus the champion's, with 95\% intervals from a paired bootstrap over the test stations. Right of the line is worse.}
+\label{fig:bootstrap}
+\end{figure}
+
+\subsection{Benchmark rounds and served versions}\label{sec:rounds}
+The models were compared in six rounds. Round~1 (4~December) evaluated all models on the first feature table (80 features) with and without matrix and year; rounds~2 and 3 (11~December) moved to the 140 features of 26H.DENG; round~4 searched the settings of iteration~5; round~5 tried the laboratory protocol as an input (local runs only); round~6 (13~December) is the per-chemical round of this report. Table~\ref{tab:history} lists the models that were promoted to the MLflow alias \code{champion} and therefore served on the map.
+
+\begin{table}[!tb]
+\centering\small
+\caption{Promoted versions of the registered model \code{pfas-trace} and their logged test metrics. The test rows differ slightly between rounds (feature table, 145,892 to 147,520 rows). Version 4 is scored on the served sum over the expected panel and was chosen under the 80/80 rule, so its error is not directly comparable with the versions that predicted the sum.}
+\label{tab:history}
+\begin{tabular}{llllccc}
+\toprule
+Version & Promoted & Run & Round & RMSE & MAE & $R^2$ \\
+\midrule
+1 & 27 Nov & \code{optimized-cnn} & -- & 1.484 & 0.899 & 0.303 \\
+2 & 4 Dec & \code{optimized-cnn+year} & 1 & 1.439 & 0.883 & 0.344 \\
+3 & 11 Dec & \code{hist-gradient-boosting+matrix+year} & 3 & 1.362 & 0.846 & 0.412 \\
+4 & 13 Dec & \code{hist-gradient-boosting-per-chemical} & 6 & 1.460 & 0.925 & 0.324 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Errors per matrix and per chemical}
+\begin{table}[tb]
+\centering\small
+\caption{Test RMSE per matrix (matrices with at least 100 test rows, logged metrics). Bold: lowest per row.}
+\label{tab:permatrix}
+\begin{tabular}{lrcccc}
+\toprule
+Matrix & Test rows & Dummy & HGB, sum & HGB per chemical & Opt.\ source transf. \\
+\midrule
+Surface water & 68,776 & 1.83 & \textbf{1.50} & 1.58 & 1.54 \\
+Groundwater & 63,265 & 1.80 & \textbf{0.94} & 1.03 & 0.97 \\
+Drinking water & 9,243 & 1.72 & \textbf{0.89} & 0.92 & 0.90 \\
+Sediment & 2,663 & 3.62 & \textbf{2.96} & 3.15 & 3.30 \\
+Wastewater & 2,490 & 3.69 & \textbf{3.05} & 3.56 & 4.09 \\
+Biota & 685 & 5.22 & 3.49 & 3.46 & \textbf{3.35} \\
+Suspended matter & 308 & 2.63 & 3.96 & \textbf{2.02} & 2.12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The reference has the lowest error in the five largest matrices (Table~\ref{tab:permatrix}). The per-chemical models are close in groundwater and drinking water and further behind in sediment and wastewater; in wastewater the optimized source transformer is even worse than the dummy (4.09 against 3.69); they do better in suspended matter, a small matrix (308 test rows) in which the reference is even worse than the dummy (3.96 against 2.63). Suspended matter has only 534 rows, 83\% of them zeros (Table~\ref{tab:matrices}); the dummy serves one constant everywhere (about 1.72), so its 2.63 mostly reflects the spread of this matrix, while the reference, one model of the sum over all matrices, probably carries over levels from the much larger matrices. Within single matrices all models explain much less than the pooled $R^2$, which includes the differences between matrices: the champion explains 24\% in surface water, 16\% in groundwater and 23\% in drinking water, the reference 31\%, 29\% and 28\% (\code{generated/calibration.json}). In wastewater both do worse than the matrix's own mean ($R^2$ $-0.37$ and $-0.01$): there, the models add nothing to knowing that a sample is wastewater. Groundwater and drinking water, which are mostly below the limit, have the lowest errors. Surface water, the largest matrix with about half of the samples above the limit, remains hard. In groundwater next to clusters of presumptive sites (11 or more within 5~km), the champion has the lowest MAE of all models (1.69, reference 2.13), but these are only 170 test rows from few stations, so this is a hint, not a result; far from any such site the reference is better (0.37 against 0.47).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Per-chemical test quality, medians over the chemicals detected at least 100 times in the test split; the last column over all chemicals with a defined AUC. Panel: AUC of $\pi_c$ (where the chemical is analysed); detection: AUC of $p_c$ where analysed; level: RMSE of $\ell_c$ where detected.}
+\label{tab:chemicals}
+\begin{tabular}{lcccc}
+\toprule
+Model & Panel AUC & Detection AUC & Level RMSE & Detection AUC (all) \\
+\midrule
+Dummy per chemical & 0.500 & 0.500 & 1.058 & 0.500 \\
+HGB per chemical (champion) & \textbf{0.921} & \textbf{0.862} & 0.858 & 0.638 \\
+Simple CNN & 0.849 & 0.804 & 0.904 & 0.800 \\
+Optimized CNN & 0.860 & 0.831 & 0.880 & 0.823 \\
+Source transformer & 0.855 & 0.835 & \textbf{0.843} & \textbf{0.831} \\
+Facility transformer & 0.829 & 0.814 & 0.890 & 0.813 \\
+Optimized source transformer & 0.874 & 0.819 & 0.844 & 0.789 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the chemicals detected at least 100 times in the test split, the champion knows best where a chemical is analysed (median AUC 0.921) and whether it is detected (0.862); the transformers estimate the level slightly better (Table~\ref{tab:chemicals}). For the 15 chemicals detected most often, the champion's detection AUC lies between 0.83 and 0.93 (PFOS 0.880, PFOA 0.867, PFHxA 0.853, diflufenican 0.933). Over all chemicals its median detection AUC falls to 0.638, because the rare chemicals are constants; the neural models share what they learn across chemicals and keep 0.79 to 0.83.
+
+\subsection{Calibration and leakage}
+\textbf{Calibration.} Grouped into deciles of its prediction, the champion's served sum lies above the measured mean in every decile, by 0.02 in the lowest and 0.79 in the highest (means 1.18 predicted and 0.93 measured, log scale). The log of the expected sum overstates more than the back-transformed levels understate (Section~\ref{sec:methods}). The reference, fitted to the measured sum, is within 0.11 of the measured mean in the eight lower deciles and too low by 0.20 and 0.23 in the two highest, the regression towards the mean seen above. A monotone recalibration removes this bias without retraining: an isotonic regression fitted on the champion's predictions for the validation stations, and applied once to its logged test predictions, brings the mean prediction to 0.96 (measured 0.93), keeps every decile within 0.23 of the measured mean and lowers the test RMSE from 1.460 to 1.423 (MAE 0.867, $R^2$ 0.358). That cuts the gap to the reference from 0.086 to 0.049. The other models were not recalibrated, so Table~\ref{tab:models} compares uncalibrated values. The green label is a separate classifier and does not change. The recalibration is not yet served on the map. The detection probability that the map shows ranks samples well but is not calibrated either: grouped into deciles, it is within 0.06 of the observed share of samples with PFAS in every decile, but in the low deciles it gives about half the observed rate (1.2\% against 2.7\%, 2.4\% against 4.8\%), and at the top it is too high (91\% against 86\%; \code{generated/calibration.json}).
+
+\textbf{Location leakage.} 37,157 test rows (25.2\%) lie at coordinates that also occur in the training data under another station name, so their features are identical to training rows (Figure~\ref{fig:leakage}). The dummy has almost the same error on both groups (1.936 and 1.942), so the shared rows are not easier in themselves. Every learned model is better at shared coordinates: the champion 1.256 against 1.523, the reference 1.140 against 1.444, the optimized source transformer 1.291 against 1.498. At unseen coordinates the ranking holds, and the champion still explains 31.3\% of the variance (reference 38.3\%, optimized source transformer 33.6\%). The headline numbers are therefore somewhat optimistic but not an artefact of the leakage; folds of whole locations confirm this for the reference (Section~\ref{sec:ablation}).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/leakage.png}
+\caption{Test RMSE at coordinates that also occur in training (filled) and at unseen coordinates (open).}
+\label{fig:leakage}
+\end{figure}
+
+\subsection{Ablation and controls in full}
+\textbf{What proximity adds.} Refitted on the benchmark split, the reference comes within 0.009 of its logged test RMSE (1.365 against 1.374); the ablation compares refits with each other only (Table~\ref{tab:ablation}). With only the matrix and the year it explains 22.9\% of the variance, with only the 140 source features 13.0\%, and with both 41.0\%. The sources therefore add 18.1 points to what the sampled medium and the year explain, more than they explain alone; without the matrix a model cannot even tell ng/kg from ng/l. Whether this is the industry or the place is the subject of the geography control below. A simple interpolation of the place, without the year, does worse: the 25 nearest measurements of the same matrix explain only 23.6\% of the variance (Table~\ref{tab:models}; 21.1\% at coordinates never seen in training, \code{generated/neighbours.json}).
+
+\begin{table}[!tb]
+\centering\small
+\caption{$R^2$ of the reference (gradient boosting of the sum) refitted with other inputs. Split: the benchmark split, test rows. The other columns: five-fold cross-validation over all 730,636 rows, $R^2$ pooled over the out-of-fold predictions, standard deviation of the fold $R^2$ in brackets; the fold unit is the station, the location, a square of 10 or 50~km, or one of five regions whose training rows keep 25~km from it. Coord.: latitude and longitude.}
+\label{tab:ablation}
+\footnotesize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+Inputs & Split & Station & Location & 10~km & 50~km & Region \\
+\midrule
+Matrix, year & 0.229 & 0.227 (0.010) & 0.227 (0.003) & 0.227 (0.009) & 0.221 (0.041) & 0.146 (0.278) \\
+Sources only & 0.130 & & & & & \\
+Sources, matrix, year & 0.410 & 0.412 (0.007) & 0.402 (0.010) & 0.392 (0.010) & 0.347 (0.039) & 0.112 (0.250) \\
+Coord., matrix, year & & 0.417 (0.015) & 0.410 (0.009) & 0.401 (0.008) & 0.369 (0.035) & 0.176 (0.208) \\
+Coord., sources, matrix, year & & 0.421 (0.008) & 0.414 (0.009) & 0.402 (0.009) & 0.370 (0.038) & 0.224 (0.168) \\
+\midrule
+Sources over matrix, year & +0.181 & +0.184 & +0.175 & +0.165 & +0.126 & $-0.034$ \\
+Sources over coordinates & & +0.004 & +0.004 & +0.001 & +0.001 & +0.049 \\
+Coordinates over sources & & +0.010 & +0.013 & +0.010 & +0.023 & +0.112 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Spatial validation.} Five folds of whole stations give the same $R^2$ as the benchmark split (0.412, fold standard deviation 0.007), so the single split is not a lucky draw. Holding out whole locations, which removes the shared coordinates of Section~\ref{sec:leakage}, costs 0.010; 10~km squares cost 0.020 and 50~km squares 0.065. The matrix and the year explain the same in all of these folds.
+
+Table~\ref{tab:controls} collects all controls; in every row but the served model, where the gap (0.014) is about the size of refit noise, the coordinates do at least as well as the sources. Outside the buffered regions, adding the sources to the coordinates changes $R^2$ by $-0.005$ to $+0.007$; in the regions it adds 0.049.
+
+\textbf{Sources or geography?} Twenty distances to fixed sites can locate a place much as its coordinates do, so the sources may stand for the place rather than act through it. The control tests this (Table~\ref{tab:ablation}). With the coordinates in place of the sources, the reference explains as much: 0.417 with station folds and 0.369 with 50~km squares. Adding the sources to the coordinates gains at most 0.004. Adding the coordinates to the sources gains 0.010 to 0.023. The fold-to-fold standard deviation of $R^2$ is 0.007 to 0.015 with station, location and 10~km folds and about 0.04 with 50~km squares, so differences this small are within the noise of the folds; no paired interval was computed. Within the sampled area, the location thus carries the regional PFAS level at least as well as the sources do.
+
+\textbf{The served model.} The per-chemical gradient boosting shows the same pattern. With the coordinates in place of the sources it explains 31.0\% (RMSE 1.475), against 32.4\% (1.460) for the logged champion (\code{generated/champion\_geography.json}). A refit differs from a logged run by about 0.01, the size of this gap, so only a matched refit with the sources (72 minutes) could show a small gain. With the matrix and the year alone, the per-chemical model explains just 1.7\%, against 22.9\% for the direct regression of the sum. Without a place, every chemical gets its matrix's average panel and detection, and the served sum over these averages is probably a poor estimate of the typical sum.
+
+\textbf{Unseen regions.} Far from any training sample (25~km buffer), the evidence is mixed. Pooled, the sources raise the coordinates from 0.176 to 0.224. Region by region, they gain in three regions ($+0.06$ to $+0.17$) and lose in two ($-0.04$ and $-0.01$). Without the coordinates, they gain at most 0.04 over the matrix and the year in three regions and lose in two (down to $-0.17$). One region is predicted worse than its mean by every input set ($R^2$ $-0.43$ to $-0.11$). Five regions are too few to decide. On this data, the association of PFAS levels with nearby industry cannot be separated from where in France a sample was taken.
+
+\textbf{Target validity.} \code{pfas\_sum} counts every fluorinated substance a laboratory reports, including pesticides and a drug: diflufenican, a herbicide, is the most often detected substance (116,772 detections, PFOS 63,131), while about 80\% of the summed mass is trifluoroacetic acid (TFA), analysed in only 2\% of the samples. The 20 PFAS of the EU drinking-water directive (18 matched by short name; PFUnDA and PFHpS appear under other names and were missed, 0.6\% of the detections) make up 52\% of the detections but only 3\% of the summed mass. Refitted on their sum, the reference gives the same picture: the sources add 11 points over the matrix and the year ($R^2$ 0.242 to 0.353), the coordinates do as well (0.363), and both together add nothing (0.358; \code{generated/eu20.json}). The finding does not depend on the pesticides in the target, but the levels on the map do: the 100 and 500~ng/l limits of the directive refer to a different sum.
+
+\textbf{Time and sampling design.} Trained up to 2024 and tested on 2025--2026, the reference explains only 11\% of the variance (RMSE 2.02): the year cannot be extrapolated (matrix and year alone: 3\%). The sources add 8 points here, as much as the coordinates do (11.2\% against 11.5\%). Without the ICPE rows, whose sampling points sit at the plants, the sources add even more over the matrix and the year (0.199 to 0.418), and again no more than the coordinates (0.437); so the source signal is not an artefact of the self-monitoring, but it is not separable from location either.
+
+\textbf{Which sources and distances.} Table~\ref{tab:groups} adds one kind of feature (over all 20 groups) or one source group (its 7 features) to the matrix and the year, which measures the signal of each on its own, and shuffles the same block in the full model, which measures what it adds to all other inputs. The distance to the nearest site carries almost all of the gain on its own (+0.178) and the most in the full model; the counts at 5--50~km add a regional picture; the counts within 2~km add little on their own (+0.009 at 0--1~km) and nothing in the full model (0.001). Only 3\% of the samples have any site within 1~km and 7\% one at 1--2~km, so the data have little power to show an effect at this range. On their own, the widespread groups (all presumptive sites, sewerage, waste management) carry the most signal; in the full model their information is shared with other groups, and textile finishing, fire-fighting training, producers and plastics carry the most that no other group has; fire-fighting training is weak alone (+0.008) but adds 0.043 in the full model. Among the groups shown in Table~\ref{tab:importance} (Appendix~\ref{app:models}), the optimized source transformer ranks producers, textile finishing and other fabricated metal products highest, the plain source transformer metal coating, textiles and sewerage.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Signal of each kind of feature and of the source groups for the reference (the 13 groups among the ten largest either alone or in the full model; the other seven, airports among them, add at most 0.022 alone and 0.013 in full). Alone: gain in test $R^2$ when the block is added to the matrix and the year. In the full model: increase of the test RMSE when the block is shuffled across the test rows (mean of 3 repeats).}
+\label{tab:groups}
+\begin{tabular}{lcc@{\hspace{2em}}lcc}
+\toprule
+Kind of feature & Alone & In full & Source group & Alone & In full \\
+\midrule
+Distance to nearest site & +0.178 & 0.245 & All presumptive sites & +0.056 & 0.022 \\
+Sites at 25--50~km & +0.107 & 0.041 & Sewerage & +0.056 & 0.022 \\
+Sites at 5--25~km & +0.093 & 0.011 & Waste management sites & +0.047 & 0.013 \\
+Density (2~km scale) & +0.034 & 0.012 & Treatment, coating of metals & +0.043 & 0.007 \\
+Sites at 2--5~km & +0.018 & 0.002 & Non-hazardous waste disposal & +0.040 & 0.019 \\
+Sites at 0--1~km & +0.009 & 0.001 & Producers & +0.037 & 0.041 \\
+Sites at 1--2~km & +0.000 & 0.000 & Finishing of textiles & +0.035 & 0.049 \\
+\cmidrule(r{1.5em}){1-3}
+All 140 source features & +0.181 & 0.333 & Refined petroleum products & +0.035 & 0.014 \\
+Matrix &  & 0.466 & Plastics in primary forms & +0.033 & 0.030 \\
+Year &  & 0.169 & Known PFAS users & +0.031 & 0.012 \\
+ & & & Other fabricated metal products & +0.027 & 0.024 \\
+ & & & Fire-fighting training & +0.008 & 0.043 \\
+ & & & Military sites & +0.004 & 0.015 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Application}
+Figures~\ref{fig:app-map} and~\ref{fig:app-story} show the application as served on 20 December 2026. The what-if card (Figure~\ref{fig:app-map}, left) shows the served sum, its 80\% interval from the 10th and 90th percentiles of the champion's test residuals in the matrix, the detection probability, the nearest sources and a link to report a wrong prediction. In drinking water the champion over-predicts 90\% of the samples, so the upper end of the interval equals the served value; the interval describes the test error and is not a calibrated forecast. The two cards also show the limit of the prediction layer: the lab found no PFAS at the right-hand place, but the model predicts 5.1~ng/l there. This is why the map shows measurements first. Its numbers match Table~\ref{tab:models}: the method page (not shown) lists the per-chemical gradient boosting with a test RMSE of 1.46, an $R^2$ of 0.32 and the green label right for 81\% of the samples on both sides.
+
+The automated checks (\code{make ui-check}) ran on the same day against a production build of the front end and the real API on a synthetic snapshot, in Chromium on the Apple M4 Max, with the network throttled to 50~Mbit/s and 20~ms latency and the cache disabled. All budgets held: the free map was interactive 432~ms after a cold load (budget 1.5~s), a filter change repainted in 13.8~ms (50~ms), panning kept a median of 59.9 frames per second (55) and the card of a place opened 16.5~ms after the click (100~ms). The accessibility checker axe found no WCAG~2.2~AA violation on the story, the free map and the two cards (one contrast warning in a first run did not repeat in three reruns). Since the snapshot is synthetic, the load time is that of the test data, not of the live tables.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/app_c5.jpg}
+\caption{One chapter of the story (\url{https://pfas.darker.dev}, English): the share of samples with PFAS detected by distance to the nearest producer or known user, with the samples around one producer. It shows a raw association like that of Figure~\ref{fig:distance}, for producers and known users only; its headline (``Distance matters'') states this association, not a cause. The other chapters (Section~\ref{sec:app}) show the places tested, why laboratories report different sums, and the champion on the map, where solid cells mark misses by more than a factor of 4.3 ($e^{\text{RMSE}}$).}
+\label{fig:app-story}
+\end{figure}
+\FloatBarrier
+
+\subsection{Protocol as input}
+The decision to leave the laboratory protocol out (Section~\ref{sec:methods}) rests on local runs of the reference on the validation stations, which were not logged to MLflow: RMSE 1.384 without the protocol, 1.306 with each sample's own protocol, but 1.500 with one fixed protocol and 1.462 averaged over the matrix's protocol mix.
+
+\subsection{Fit and training behaviour}
+
+\textbf{Optimized source transformer.} Stage~1 stopped at epoch 50 of 60 (best epoch 44), so early stopping fired. Its validation--fit gap is 0.093, against 0.152 for the reference trained on the same fit rows, so it is neither under- nor over-fitted by the agreed checks. On test it does not beat the reference: its RMSE is 0.075 higher (interval 0.051 to 0.098), and its MAE is the same ($-0.007$, interval $-0.022$ to $+0.007$).
+
+\textbf{Other neural models.} Early stopping fired in all of them (after 16 of 50, 28, 32 and 20 of 40 epochs), with validation--fit gaps between 0.03 and 0.07. The validation loss of Simple1DCNN jumps between epochs, which fits a kernel that mixes unrelated, alphabetically ordered columns; the transformers' validation loss flattens while the training loss keeps falling (Figure~\ref{fig:curves}).
+
+
+\textbf{Champion.} The boosting parts validate on a random 10\% of their rows, not on separate stations. Training and validation loss stay close (Figure~\ref{fig:champion-curves}), but 105 of the 227 boosting models stop at the cap of 200 iterations while the validation loss still falls: the champion is probably under-fitted, and more iterations could lower its error. The reference also stops at its cap of 200 iterations (Figure~\ref{fig:curves}); refitted with 1,000 iterations, its test RMSE falls from 1.365 to 1.357 ($R^2$ 0.416), and it runs to the new cap as well; more iterations help it a little. As the champion also stops at its cap, how the gap between the two would move with more iterations is open. Training took 72~minutes on the CPU, against 28~seconds for the reference and 1.4 to 6.4~minutes for the neural models on the GPU.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/learning_curves.png}
+\caption{Training (dashed) and validation loss of the reference and the neural models. The reference validates on a random 10\% of its rows, not on other stations, so its two curves stay close. Each panel has its own loss and y-axis; the optimized source transformer adds the own-panel term to its loss.}
+\label{fig:curves}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/champion_learning_curves.png}
+\caption{Champion: training (dashed) and validation loss of the three boosting models of the three chemicals detected most often in the test split: log loss of the panel and the detection classifier, half squared error of the level. Validation: a random 10\% of each model's rows.}
+\label{fig:champion-curves}
+\end{figure}
+
+\subsection{Inference cost}
+
+The benchmark times every model on the CPU of the M4 Max, as the API serves it (Figure~\ref{fig:latency}). The champion needs a median of 403~ms for a single prediction, because it runs its boosting models chemical by chemical; the reference needs 31~ms (2~ms on one thread) and the neural models 0.2 to 0.6~ms. The models that no other model beats on both accuracy and speed are OptimizedCNN, the optimized source transformer and the reference; the champion is not among them, because it was chosen for its label, not for its speed. One prediction per map click is fast enough for a single visitor; many visitors at once would need batching (100 requests take the champion 42~seconds one by one, 0.47~seconds in one batch).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/accuracy_vs_latency.png}
+\caption{Test RMSE of the served sum against the median latency of a single request on the CPU. Filled: the label reaches 80/80. The line connects the models that no other model beats on both axes.}
+\label{fig:latency}
+\end{figure}
+
+\section{Model details}\label{app:models}
+
+\textbf{Iteration 0, gradient boosting.} \code{HistGradientBoostingRegressor}~\cite{pedregosa2011sklearn}, a histogram-based gradient boosting in the style of LightGBM~\cite{ke2017lightgbm}: up to 200 iterations, learning rate 0.1, 31 leaves, early stopping after 10 iterations without gain on a random 10\% of its rows. It needs no scaling, handles the skewed counts and the categorical matrix natively, which makes it the strongest classical baseline for tabular data~\cite{grinsztajn2022trees}. The reference fits it to the sum. The per-chemical model fits three such models per chemical with the same settings: a classifier of the panel (on the rows with a known panel), a classifier of the detection (on the rows that analysed the chemical) and a regressor of the level (on the rows that detected it). A part with fewer than 100 rows of a class predicts its training rate or mean instead; only 50 of the 132 chemicals get their own detection model, and the champion holds 227 boosting models.
+
+\textbf{Neural models, common head and loss.} The neural models end in per-chemical hurdle heads~\cite{mullahy1986hurdle} on a shared trunk: $\pi_c$, $p_c$ and $\ell_c$ for every chemical. The loss is
+\begin{align*}
+  \mathcal{L} &= \mathrm{BCE}(p_c \mid \text{analysed}) + \lambda\,\mathrm{MSE}(\ell_c \mid \text{detected})\\
+  &\quad + \mathrm{BCE}(\pi_c) + \mu\,\mathrm{MSE}(\text{own-panel sum}, y),\qquad \lambda = 1,
+\end{align*}
+with $\mu = 0$ except in iteration 5 ($\mu = 1$). The head biases start at the training log-odds of the panel and the detection and at the mean level of every chemical. Early stopping watches the validation RMSE of the served sum and restores the weights of the best epoch.
+
+\textbf{Iteration 1, Simple CNN (\code{Simple1DCNN}).} The 140 features are treated as a one-channel signal of length 140: three blocks of \code{Conv1d} (32, 64, 64 channels, kernel 5), batch normalisation, ReLU and max pooling, then global average pooling; the one-hot matrix and the year join after the convolutions. Inputs are median-imputed and standardised; Adam with learning rate $10^{-3}$, batch 512, at most 50 epochs, early stopping after 5 epochs without improvement.
+
+\textbf{Iteration 2, Optimized CNN (\code{OptimizedCNN}).} The design follows a review of the feature table; every choice answers a measured property of the data:
+\begin{itemize}
+  \item The 140 features are 20 source groups $\times$ 7 values, and the column order is only alphabetical. The input is therefore reshaped to a $20\times7$ grid and encoded with kernel-1 convolutions (32, 32 channels) whose weights are shared across all sources, plus a learned 8-dimensional source embedding. A wider kernel would mix sources that are neighbours only by name.
+  \item The encoded sources are flattened (which source contributes what) and max-pooled (the strongest single source), then joined with a 4-dimensional matrix embedding and the year and passed through a dense trunk (256, 128 units, dropout 0.2).
+  \item Stations are measured 1 to 1,012 times. Each row is weighted by $1/\sqrt{n_\text{station}}$ (normalised to mean 1), so frequently sampled stations do not dominate the loss.
+\end{itemize}
+Training uses AdamW~\cite{loshchilov2019adamw} (learning rate $10^{-3}$, weight decay $10^{-4}$) with a one-cycle schedule~\cite{smith2019superconvergence}, batch 1,024, at most 40 epochs and early stopping after 6 epochs without a better validation RMSE.
+
+\textbf{Iteration 3, Source transformer (\code{SourceTransformer}).} The 20 source groups become tokens (a small MLP of the seven values of a group plus a source embedding), together with special tokens for \code{[CLS]}, the matrix and the year. Two pre-norm self-attention blocks~\cite{vaswani2017attention} (model width 32, 4 heads, feed-forward 128, dropout 0.1) let the groups interact (``a waste site 2~km away matters more if an airport is also nearby''). The \code{[CLS]} output feeds the per-chemical heads. Training as in iteration 2.
+
+\textbf{Iteration 4, Facility transformer (\code{FacilityTransformer}).} The source-group features summarise every group by a few numbers and so lose which facility lies where. This model reads the facility tokens directly: up to 32 facilities within 100~km, each embedded from its group, category, type and distance rank plus a linear projection of $\log(1+\text{distance})$ and the bearing. Empty slots are masked. Attention over an unordered set of variable size is exactly the setting of the Set Transformer~\cite{lee2019set}, which a CNN cannot handle.
+
+\textbf{Iteration 5, Optimized source transformer (\code{OptimizedSourceTransformer}).} The source transformer with the changes that a search on the validation stations found in round~4 (the test stations were not used): distances clipped at 1,000~km instead of 100~km (the 100~km clip cost about 0.01 validation RMSE), the year as a piecewise linear encoding~\cite{gorishniy2022embeddings}, token dropout 0.2 (whole source tokens are dropped in training), the own-panel sum in the loss ($\mu=1$) and no station weights. It trains in two stages. Stage~1 trains on the fit stations with a 60-epoch one-cycle schedule and early stopping from epoch 40 on (patience 6); the fit checks are made on it. Stage~2 retrains the same setup from the same initial weights on all training stations (fit and validation) for the best epoch count of stage~1, with its own one-cycle schedule over those epochs. Only stage~2 is evaluated on test.
 
 The hyperparameters of iterations 1--4 are fixed defaults, not tuned.
 
+\begin{table}[htbp]
+\centering\small
+\caption{Permutation importance of the transformers (logged with their runs): increase of the test RMSE when the inputs of one source group, or one attribute of the facility tokens, are shuffled across rows (mean of 3 repeats). Selected source groups (the full lists are logged with the runs), and the facility tokens' distance and bearing.}
+\label{tab:importance}
+\begin{tabular}{lcc}
+\toprule
+Input & Source transformer & Optimized source transformer \\
+\midrule
+Matrix & 0.3990 & 0.4348 \\
+Year & 0.2086 & 0.2214 \\
+Producers & 0.0162 & 0.0495 \\
+Finishing of textiles & 0.0339 & 0.0348 \\
+Other fabricated metal products & 0.0253 & 0.0342 \\
+Plastics in primary forms & 0.0277 & 0.0312 \\
+Known PFAS users & 0.0220 & 0.0250 \\
+Treatment and coating of metals & 0.0424 & 0.0129 \\
+Sewerage & 0.0332 & 0.0151 \\
+Airports & 0.0113 & 0.0039 \\
+\midrule
+ & \multicolumn{2}{c}{Facility transformer} \\
+Distance to the facility & \multicolumn{2}{c}{0.129} \\
+Bearing to the facility & \multicolumn{2}{c}{0.007} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Tools, infrastructure and costs}\label{app:stack}
+
 \subsection{Tools and reproducibility}
 
-\begin{table}[ht]
+Table~\ref{tab:stack} lists the tools.
+
+\begin{table}[tb]
 \centering\small
 \caption{Technology stack.}
 \label{tab:stack}
@@ -560,31 +887,24 @@ The hyperparameters of iterations 1--4 are fixed defaults, not tuned.
 Purpose & Tools \\
 \midrule
 Data pipeline & \code{pfas\_import} (26H.DENG), Kestra, Terraform, Google Cloud Storage, BigQuery, PostgreSQL and SeaweedFS (local) \\
-Modelling & Python 3.14, pandas, scikit-learn~\cite{pedregosa2011sklearn}, PyTorch~\cite{paszke2019pytorch}, Jupyter notebooks \code{notebooks/training/01--05} \\
-Tracking & MLflow~\cite{zaharia2018mlflow} (experiment \code{pfas-trace}): parameters, per-epoch metrics, plots, test predictions, preprocessing objects and models \\
-Application & FastAPI, Svelte~5, MapLibre GL, deck.gl, PMTiles, Docker Compose \\
-Quality & pytest (101 tests), Playwright end-to-end, performance and accessibility checks \\
+Modelling & Python 3.14, pandas, scikit-learn~\cite{pedregosa2011sklearn}, PyTorch~\cite{paszke2019pytorch}, Jupyter notebooks \code{notebooks/training/01--06} and \code{notebooks/benchmark/01\_Benchmark} \\
+Tracking & MLflow~\cite{zaharia2018mlflow} (experiment \code{pfas-trace}, public at \url{https://mlflow.darker.dev}): parameters, per-epoch metrics, plots, test predictions, per-chemical tables, preprocessing objects and models; model registry \code{pfas-trace} with the alias \code{champion} \\
+Application & FastAPI, Svelte~5, MapLibre GL, deck.gl, PMTiles, nginx, Docker Compose \\
+Quality & pytest (218 tests), vitest, Playwright end-to-end, performance and accessibility checks; a serving check before every promotion \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-All models share one training loop (\code{pfas\_trace.model.training.fit\_and\_log}) with fixed seeds
-(42). The neural networks were trained on an Apple-silicon GPU (PyTorch MPS backend)
-\todo{name the machine}. The device is picked automatically (CUDA, MPS, CPU), so the notebooks run
-unchanged on the course JupyterHub. Features are read either from BigQuery or from the local Parquet
-import files (\code{FEATURE\_STORAGE}). All numbers, tables and figures of this report are produced by
-\code{docs/report/analysis.py}.
+The code of this project is at \url{https://github.com/D4rkMindz/pfas-trace}, the data pipeline at \url{https://github.com/D4rkMindz/hslu-pfas-import}. All neural models share one training loop (\code{pfas\_trace.model.training.fit\_and\_log}) with fixed seeds (42). They were trained on the GPU of an Apple M4 Max (PyTorch MPS backend), the gradient boosting on its CPU. MPS training is not bit-reproducible, so a rerun of a neural model is a new draw with a slightly different result. The device is picked automatically (CUDA, MPS, CPU), so the notebooks run unchanged on the self-hosted JupyterHub (\code{srv67}). Features are read either from BigQuery or from the local Parquet import files (\code{FEATURE\_STORAGE}). The model metrics in this report are the logged metrics of the sixth benchmark; the benchmark notebook logs its tables as the run \code{benchmark-v6}. The data numbers, Table~\ref{tab:matrices} and Figure~\ref{fig:data} are produced by \code{docs/report/analysis.py} (the provenance numbers from the raw export, whose hash it checks), the result figures by \code{docs/presentation/figures.py -{}-report} from the same runs, which also writes the label intervals (\code{generated/label\_bootstrap.csv}) and the calibration with the isotonic recalibration of the registered champion (\code{generated/calibration.json}); \code{analysis.py -{}-models} refits the reference for Tables~\ref{tab:ablation} and~\ref{tab:groups} (\code{generated/model\_checks.json}, about 20 minutes on the M4 Max) and \code{analysis.py -{}-geography} the geography control, the region folds and the 1,000-iteration reference (\code{generated/geography\_checks.json}, about 40 minutes), \code{analysis.py -{}-neighbours} the nearest-measurements baseline (\code{generated/neighbours.json}), \code{-{}-eu20} the EU-20 target (\code{generated/eu20.json}), \code{-{}-champion-geography} the coordinate control of the served model (\code{generated/champion\_geography.json}, about 15 minutes), \code{analysis.py -{}-label} the reference with a per-chemical-style label (\code{generated/reference\_label.json}), and \code{analysis.py -{}-controls} the region-by-region comparison, the temporal hold-out and the run without ICPE (\code{generated/controls.json}, about 15 minutes). The hit rates of Section~\ref{sec:levels} were computed from the logged test predictions with a separate script that is not part of the repository.
+
+\subsection{Application details}
+ The method page of the map also states the risk class under the EU AI Act (an informational tool, not a high-risk system); privacy and imprint pages cover Swiss and EU law, and Google Analytics loads only after a visitor accepts the consent bar.
 
 \subsection{Infrastructure and costs}
 
-The data pipeline runs on Google Cloud: Terraform provisions the buckets, the BigQuery datasets and
-three service accounts with least-privilege access (pipeline, read-only UI, predictor). Kestra and
-the containers run outside Google Cloud. MLflow (tracking server with PostgreSQL) and the web
-application run as Docker Compose stacks on a self-hosted server (\code{srv67}). The choice keeps
-the stateful, queried data in a managed warehouse and the long-running services on a fixed-cost
-machine.
+Table~\ref{tab:costs} lists the components and their costs. The data pipeline runs on Google Cloud: Terraform provisions the buckets, the BigQuery datasets and three service accounts with least-privilege access (pipeline, read-only UI, predictor). Kestra and the containers run outside Google Cloud. MLflow (tracking server with PostgreSQL) and the web application run as Docker Compose stacks on a self-hosted server (\code{srv67}). The choice keeps the stateful, queried data in a managed warehouse and the long-running services on a fixed-cost machine. The predictor checks every 10 minutes whether the features or the \code{champion} alias changed and then scores every place, matrix and year of the map; a per-chemical champion also writes one row per place and chemical (\code{pfas\_substance\_predictions}). Promoting a run is therefore the release, and a promotion runs a serving check first: the served model must reproduce the logged test predictions.
 
-\begin{table}[ht]
+\begin{table}[htbp]
 \centering\small
 \caption{Infrastructure and running costs.}
 \label{tab:costs}
@@ -592,268 +912,23 @@ machine.
 \toprule
 Component & Role & Cost per month \\
 \midrule
-BigQuery & feature, token, facility and prediction tables; queries of API and predictor & \todo{} \\
-Cloud Storage & raw and import buckets, Terraform state & \todo{} \\
-Server \code{srv67} & MLflow, API, predictor, web front end & \todo{} \\
-Compute for training & local Apple-silicon GPU, JupyterHub & \todo{} \\
+BigQuery & feature, token, facility and prediction tables; queries of API and predictor & 0\textsuperscript{a} \\
+Cloud Storage & raw and import buckets, Terraform state & $<$0.01~USD\textsuperscript{a} \\
+Server \code{srv67} & Kestra, MLflow, JupyterHub, API, predictor, web front end & none\textsuperscript{b} \\
+Compute for training & local Apple-silicon GPU (M4 Max), JupyterHub on \code{srv67} & none\textsuperscript{b} \\
 \bottomrule
 \end{tabularx}
+\par\footnotesize\raggedright \textsuperscript{a}\,Estimated from the usage in December 2026, not from an invoice: about 8~GB stored and 0.03~TB queried in BigQuery, within its free tier of 10~GiB storage and 1~TiB queries per month; 0.33~GB in Cloud Storage (Zurich). \textsuperscript{b}\,Own hardware, shared with other services, so no rent; the electricity was not metered.
 \end{table}
 
-\subsection{Application: the map story}
-
-The result is presented as a public web application at \url{https://pfas.darker.dev}. It tells the
-findings as nine scrolled chapters over one map of France (where labs sampled, how often PFAS was
-detected, where the sources are, how detection changes with distance and over time, where the model
-fails) and then hands the map to the visitor. Clicking any point shows the nearest sources and the
-level the current best model (MLflow alias \code{champion}) expects there; clicking a measurement
-shows what labs found. All numbers in the story are computed live from the BigQuery tables, and
-claims that depend on the data fall back to neutral wording when the data no longer support them.
-Levels use the EU drinking-water limits of 100 and 500~ng/l as thresholds and the map gives no
-health advice. The interface is checked automatically against performance budgets (interactive in
-under 1.5~s, at least 55 frames per second while panning) and WCAG~2.2~AA accessibility rules.
-
-\subsection{Assumptions and simplifications}
-\begin{itemize}
-  \item Proximity is measured as straight-line distance. Hydrology, flow direction and emission
-    pathways are ignored, so the models describe association, not causation.
-  \item Source sites carry no dates; a facility that closed before a sample was taken still counts.
-  \item One target mixes all PFAS panels of all laboratories; the number of analysed substances is
-    not an input.
-  \item Rows without coordinates (about one third of the French measurements, mostly tap water) are
-    excluded, which under-represents drinking water.
-  \item Hyperparameters were not tuned; one split with one seed is used (with bootstrap intervals).
-\end{itemize}
-
-% =========================================================
-\section{Results}\label{sec:results}
-\expectation{
-Present the main outcomes of your work.
-Use tables/plots/figures with short explanations.
-Report both positive and negative findings (what worked and what did not).
-Answer your research question(s) using evidence.
-Avoid discussing too much here; focus on what you observed.
-}
-
-\vspace{0.5em}
-
-\subsection{Model comparison}
-
-Table~\ref{tab:models} and Figure~\ref{fig:models} compare all evaluated models on the same 145,892
-test rows.
-
-\begin{table}[ht]
-\centering\small
-\caption{Test metrics on the $\log(1+y)$ scale with 95\% station-bootstrap intervals. Below the
-line: reference points that are not models. The logged baseline runs on the older 741,616-row table
-reached RMSE 1.752 / $R^2$ 0.000 (dummy) and RMSE 1.619 / MAE 1.099 / $R^2$ 0.146 (gradient boosting).}
-\label{tab:models}
-\begin{tabular}{lccc}
-\toprule
-Model & RMSE & MAE & $R^2$ \\
-\midrule
-\input{generated/table_models.tex}
-\end{tabular}
-\end{table}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/model_comparison.pdf}
-\caption{Test RMSE and $R^2$ with 95\% station-bootstrap intervals.}
-\label{fig:models}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{OptimizedCNN is the best model.} It explains 30.3\% of the variance
-    ($R^2$ 0.303, interval 0.274--0.329), more than twice as much as gradient boosting (0.131,
-    0.103--0.161). The intervals do not overlap. Its MAE of 0.899 corresponds to a typical error of
-    a factor of about 2.5. It reaches 57\% of the station-mean ceiling ($R^2$ 0.528).
-  \item \textbf{The naive CNN fails.} Simple1DCNN is worse than gradient boosting on every metric
-    ($R^2$ 0.055). Its best validation RMSE came in epoch 4 of 9, and the validation RMSE jumped between epochs (1.74 to 2.30), which fits a kernel that mixes unrelated, alphabetically ordered columns.
-  \item \textbf{Zeros dominate the MAE.} Predicting always 0 gives a lower MAE (0.915) than gradient
-    boosting (1.125), but a much higher RMSE (1.999). Only OptimizedCNN beats ``always 0'' on both.
-  \item \textbf{Detection.} The detection head of OptimizedCNN separates samples with and without
-    PFAS above the limit with a ROC AUC of 0.840.
-\end{itemize}
-
-\textbf{Attribution caveat.} OptimizedCNN differs from the baselines in three ways at once: the
-architecture, the hurdle loss and the matrix as input. The prepared run \emph{gradient boosting +
-matrix} would separate the effect of the matrix from the architecture, but it has not been run yet
-\todo{run \code{hist-gradient-boosting+matrix} and add it to Table~\ref{tab:models}}.
-
-\subsection{Errors per matrix}
-
-\begin{table}[ht]
-\centering\small
-\caption{Test RMSE per matrix (matrices with at least 100 test rows). Bold: lowest per row.}
-\label{tab:permatrix}
-\begin{tabular}{lrcccc}
-\toprule
-Matrix & Test rows & Dummy & Gradient boosting & Simple1DCNN & OptimizedCNN \\
-\midrule
-\input{generated/table_per_matrix.tex}
-\end{tabular}
-\end{table}
-
-OptimizedCNN has the lowest error in every matrix (Table~\ref{tab:permatrix},
-Figure~\ref{fig:permatrix}). The gain is largest for biota (RMSE 3.86 instead of 5.6) and
-wastewater (3.08 instead of 3.7--4.3), the matrices whose level differs most from the average, which is
-what the matrix embedding is for. Groundwater and drinking water, which are mostly below the limit,
-have the lowest errors (1.02 and 0.95). Surface water, the largest matrix with about half of the
-samples above the limit, remains hard (1.65).
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/per_matrix.pdf}
-\caption{Test RMSE per matrix and model.}
-\label{fig:permatrix}
-\end{figure}
-
-\subsection{Training behaviour of OptimizedCNN}
-
-OptimizedCNN trained for 34 epochs in 83~seconds; the best validation RMSE (1.529) was reached in
-epoch 28 (Figure~\ref{fig:history}). The two heads behave differently. The validation hurdle loss
-is lowest in epoch 8 and then rises: the level head overfits (validation level MSE 2.11 in epoch 8,
-2.39 in epoch 28) while the training loss keeps falling. The detection head keeps improving until
-epoch 22 (validation BCE 0.468 to 0.457, AUC 0.827 to 0.839). Because early stopping watches the
-RMSE of the combined prediction, it kept training past the best level head; the RMSE gain after
-epoch 8 is small (1.550 to 1.529). Separate regularisation or early stopping for the level head is
-therefore an open improvement. Figure~\ref{fig:scatter} shows the predictions: for samples below
-the limit the model predicts small values, and for high observed levels it under-predicts, the
-typical regression towards the mean of a model that explains 30\% of the variance.
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/optimized_cnn_history.pdf}
-\caption{OptimizedCNN: training and validation loss (left) and validation RMSE (right).}
-\label{fig:history}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.55\linewidth]{figures/optimized_cnn_scatter.pdf}
-\caption{OptimizedCNN: predicted versus observed $\log(1+\code{pfas\_sum})$ on the test set; the
-dashed line is a perfect prediction.}
-\label{fig:scatter}
-\end{figure}
-
-\subsection{Location leakage}\label{sec:leakage}
-
-36,865 test rows (25.3\%) lie at coordinates that also occur in the training data under another
-station name, so their features are identical to training rows. Table~\ref{tab:leakage} compares
-the errors on these rows with the errors at unseen coordinates.
-
-\begin{table}[ht]
-\centering\small
-\caption{Test RMSE and $R^2$ at coordinates shared with training rows versus unseen coordinates.}
-\label{tab:leakage}
-\begin{tabular}{lcccc}
-\toprule
- & \multicolumn{2}{c}{RMSE} & \multicolumn{2}{c}{$R^2$} \\
-Model & shared & unseen & shared & unseen \\
-\midrule
-\input{generated/table_leakage.tex}
-\end{tabular}
-\end{table}
-
-All models, including the dummy model that ignores the features, have a lower error on the shared
-coordinates (dummy: 1.602 versus 1.832), so these rows are easier in themselves. The additional gap
-of the learned models is moderate (OptimizedCNN: 1.236 versus 1.558). At unseen coordinates
-OptimizedCNN still explains 27.2\% of the variance and keeps its ranking. The headline result is
-therefore somewhat optimistic but not an artefact of the leakage. Grouping the split by
-\code{location\_id} removes the issue \todo{switch the split and rerun}.
-
-\subsection{Pending experiments}
-
-\todo{Fill in after the runs: OptimizedCNN + year and gradient boosting + year (effect of the
-detection-rate drift), SourceTransformer and FacilityTransformer (RQ2), attention shares and
-permutation importance per source group (RQ3).}
-
-\subsection{Application}
-
-\todo{Screenshots of the map story (chapter 1, chapter 5 distance bands, chapter 8 model error) and
-of the free map with the what-if predictor, with the measured load time and accessibility results.}
-
-\subsection{Answers to the research questions}
-
-\textbf{RQ1.} At stations not used for training, proximity to industrial source groups (with the
-sample matrix) explains about 30\% of the variance of the log PFAS concentration (interval 27--33\%),
-and about 27\% at coordinates never seen in training. This is 57\% of what any model with
-station-constant inputs could reach. Proximity explains a real but limited part of the variation.
-
-\textbf{RQ2.} Of the evaluated models, the data-driven CNN with hurdle heads is clearly best; a
-generic CNN is worse than gradient boosting. Whether attention over source groups or individual
-facilities adds to this is open \todo{after the transformer runs}.
-
-\textbf{RQ3.} Single-feature correlations point to presumptive sites in general, waste management,
-textile finishing, sewerage, refined petroleum and metal treatment, all within the 50~km bands.
-\todo{Confirm with permutation importance and attention shares.}
-
-% =========================================================
-\section{Conclusions}\label{sec:conclusions}
-\expectation{
-Provide a short summary of what you achieved.
-State the key takeaway(s) and whether the goal was reached.
-Mention limitations honestly (data size, time, method constraints, etc.).
-Suggest 2--3 concrete ideas for future improvements.
-Keep this section concise and clear.
-}
-
-\vspace{0.5em}
-
-\textbf{Summary.} We built a pipeline from the PFAS Data Hub to verified spatial features in
-BigQuery, trained a sequence of models on one station-grouped evaluation, and published the result
-as a public map story. A CNN shaped by the structure of the data, with a hurdle output for the 71\%
-of samples below the limit, explains 30\% of the variance of the log PFAS concentration at unseen
-stations, more than twice as much as gradient boosting, and it is the model behind the map. The
-goal of an honest, reproducible model and a public presentation is reached; the comparison with
-attention models is still open.
-
-\textbf{Limitations.}
-\begin{itemize}
-  \item \textbf{Association, not cause.} Distances ignore hydrology and emission pathways, and many
-    source sites are presumptive. The model must not be used to name polluters or to judge a
-    specific water supply.
-  \item \textbf{Sampling bias.} Authorities and operators choose where to sample; industrial
-    self-evaluations sit next to their source. A place without samples says nothing about its
-    contamination.
-  \item \textbf{Mixed target.} One target covers all matrices, units and panel sizes; the rising
-    detection rate is mostly a testing effect that the evaluated models do not see.
-  \item \textbf{Evaluation.} One split with one seed; a quarter of the test rows share coordinates
-    with training rows; hyperparameters are untuned; the matrix effect is not yet separated from the
-    architecture.
-  \item \textbf{Coverage.} One third of the French measurements lack coordinates and are excluded.
-\end{itemize}
-
-\textbf{Future work.}
-\begin{enumerate}
-  \item Run the prepared experiments (year as input, gradient boosting with matrix, both
-    transformers) on a split grouped by \code{location\_id}, and add spatially blocked
-    cross-validation~\cite{roberts2017cv}.
-  \item Add the composition part of the original question: predict per-substance profiles or the
-    share of individual PFAS from the same features.
-  \item Add hydrological context (river network, flow direction, aquifer) so that ``downstream of a
-    source'' can be distinguished from ``near a source''.
-\end{enumerate}
-
-% =========================================================
-\section{References}
-\expectation{
-List all sources you cited in the report.
-Use one consistent citation style.
-Include enough details so the reader can find each source.
-Use BibTeX if possible.}
-
-\renewcommand{\refname}{\vspace{-2em}}
-\bibliographystyle{plainnat}
-\bibliography{references}
-
-% =========================================================
-\appendix
 \section{Use of generative AI}
 
-According to the project guidelines of the HSLU Data Science Project module, the use of AI is
-allowed. As stated in the proposal, ChatGPT and Gemini were used for brainstorming and text
-outcome and code structure; architectural and code design decisions were not handed off.
+Generative AI tools were used in this project as follows.
+
+\begin{itemize}
+  \item \textbf{Text.} For brainstorming, for drafting text from my notes, my logged runs and the output of the analysis scripts, and for reviewing, correcting and shortening it.
+  \item \textbf{Code.} For brainstorming and for code generation from a specified outcome and code structure; architectural and code design decisions were not handed off.
+  \item \textbf{Results.} All reported numbers come from logged runs or from scripts run on the project data, not from a language model. I am responsible for the content of this report.
+\end{itemize}
 
 \end{document}

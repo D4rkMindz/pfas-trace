@@ -1,0 +1,47 @@
+{
+  "names_found": [
+    "PFBA",
+    "PFBS",
+    "PFDA",
+    "PFDS",
+    "PFDoDA",
+    "PFDoS",
+    "PFHpA",
+    "PFHxA",
+    "PFHxS",
+    "PFNA",
+    "PFNS",
+    "PFOA",
+    "PFOS",
+    "PFPeA",
+    "PFPeS",
+    "PFTrDA",
+    "PFTrS",
+    "PFUnDS"
+  ],
+  "share_of_detections": 0.5197800554462735,
+  "share_of_sum": 0.02984770297447511,
+  "nonzero_share_test": 0.13754745119305856,
+  "split": {
+    "matrix + year": {
+      "rmse": 1.0768805157670387,
+      "mae": 0.5518956153172002,
+      "r2": 0.2422327298645247
+    },
+    "sources + matrix + year": {
+      "rmse": 0.9950963598134783,
+      "mae": 0.4703172567832236,
+      "r2": 0.3529600743666025
+    },
+    "coordinates + matrix + year": {
+      "rmse": 0.9869589980853555,
+      "mae": 0.46763609741789125,
+      "r2": 0.36349909382980494
+    },
+    "coordinates + sources + matrix + year": {
+      "rmse": 0.9909956766689377,
+      "mae": 0.46723109033054205,
+      "r2": 0.35828184788050244
+    }
+  }
+}

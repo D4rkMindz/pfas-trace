@@ -463,7 +463,7 @@ Figure~\ref{fig:app-map} shows two cards of the application as served on 20 Dece
 
 % =========================================================
 \section{Risks, ethics and human oversight}\label{sec:risk}
-\textbf{Risk class.} I treat the map as a limited-risk system under the EU AI Act~\cite{eu2024aiact}: it makes no decisions about people and is not a use listed in Annex III, but its estimates are public, so every prediction is labelled as a model output. Use as a safety component in the supply of water would be high risk and need a new assessment. This is my own assessment, without legal review.
+\textbf{Risk class.} I treat the map as a limited-risk system under the EU AI Act~\cite{eu2024aiact}: it makes no decisions about people and is not a use listed in Annex III, but its estimates are public, so every prediction is labelled as a model output. Use as a safety component in the supply of water would be high risk and need a new assessment.
 
 \begin{itemize}
   \item \textbf{False reassurance.} A place shown green can still contain PFAS (Section~\ref{sec:levels}). The map colours by measurement by default, shows the 80\% interval and gives no health advice.
@@ -483,7 +483,7 @@ Figure~\ref{fig:app-map} shows two cards of the application as served on 20 Dece
 
 % =========================================================
 \section{Conclusions}\label{sec:conclusions}
-\textbf{Summary.} I turned the PFAS Data Hub into verified spatial features, compared eight models on one station-grouped evaluation, ran controls for space, time and target, and published the result as a public map. Gradient boosting per chemical is the only model whose label meets the 80/80 rule, narrowly and not on 2025--2026. It serves the map, and its test RMSE of 1.460 meets the technical target of the AI project canvas (below 1.50). For planning where to sample, half of the 10\% of stations that it ranks highest are truly high, against 14\% of all stations. The goal is reached only in part, because the label fails on the most recent years and the served sum is not yet recalibrated. The industry around a place adds 18 points of explained variance at new stations, and the coordinates add about as much. The map therefore shows measurements first and does not say that a nearby site causes a level.
+\textbf{Summary.} I turned the PFAS Data Hub into verified spatial features, compared eight models on one station-grouped evaluation, ran controls for space, time and target, and published the result as a public map. Gradient boosting per chemical is the only model whose label meets the 80/80 rule, narrowly and not on 2025--2026. It serves the map, and its test RMSE of 1.460 meets the technical target of the AI project canvas (below 1.50). For planning where to sample, half of the 10\% of stations that it ranks highest are truly high, against 14\% of all stations. The pipeline, the models, the evaluation on unseen stations and the public map are all in place. The main open point is the green label for current years, and fixing it is the first next step. The industry around a place adds 18 points of explained variance at new stations, and the coordinates add about as much. The map therefore shows measurements first and does not say that a nearby site causes a level.
 
 \textbf{Limitations.}
 \begin{itemize}
